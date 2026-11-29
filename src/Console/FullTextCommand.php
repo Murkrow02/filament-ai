@@ -11,7 +11,8 @@ use Murkrow\FilamentAi\Support\FullText;
 use Murkrow\FilamentAi\Support\Tables;
 
 /**
- * Fill the full-text column in batches: after the migration on a large corpus
+ * Fill the full-text columns (stemmed, and whole words for a stemming
+ * language) in batches: after the migration on a large corpus
  * (which leaves it to this command), or with --rebuild after
  * `tsvector_language` changed or `unaccent` became available. Safe to run on
  * a live database and to interrupt; it resumes where it stopped.
@@ -50,7 +51,11 @@ class FullTextCommand extends Command
 
         $rebuild = (bool) $this->option('rebuild');
         $bar = $this->output->createProgressBar(
-            $rebuild ? $connection->table(Tables::chunks())->count() : $connection->table(Tables::chunks())->whereNull(FullText::COLUMN)->count(),
+            $rebuild ? $connection->table(Tables::chunks())->count() : $connection->table(Tables::chunks())->where(
+                static fn ($q) => FullText::hasWords($connection)
+                    ? $q->whereNull(FullText::COLUMN)->orWhereNull(FullText::WORDS_COLUMN)
+                    : $q->whereNull(FullText::COLUMN)
+            )->count(),
         );
 
         $done = FullText::backfill($connection, $rebuild, (int) $this->option('batch'), static fn (int $n) => $bar->setProgress($n));
@@ -63,7 +68,11 @@ class FullTextCommand extends Command
         $this->components->task('Counting word frequencies', static function () use ($connection, &$words): void {
             $words = FullText::refreshStatistics($connection);
         });
-        $this->components->twoColumnDetail('distinct words', number_format($words));
+        $this->components->twoColumnDetail('distinct stems', number_format($words));
+
+        if (FullText::hasWords($connection)) {
+            $this->components->twoColumnDetail('distinct whole words', number_format($connection->table(Tables::words())->count()));
+        }
 
         $unaccent = $connection->selectOne("SELECT 1 AS ok FROM pg_extension WHERE extname = 'unaccent'") !== null;
         $this->components->twoColumnDetail('accent folding', $unaccent ? 'unaccent' : 'off (extension unavailable)');

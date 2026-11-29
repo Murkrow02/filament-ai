@@ -103,6 +103,80 @@ it('folds accents on both sides', function (): void {
     expect($ids)->toHaveCount(2);
 });
 
+function seedBandLibrary(): void
+{
+    // The music band first, so the old id tie-break would have put it on top.
+    foreach (range(1, 6) as $i) {
+        TestBook::create(['title' => "Banda {$i}"])->pages()->create([
+            'number' => 1,
+            'content' => "La banda musicale di Santa Maria suonò in piazza per la festa numero {$i}.",
+        ]);
+    }
+
+    TestBook::create(['title' => 'Le urne romane'])->pages()->create([
+        'number' => 34,
+        'content' => "Un'urna è conservata nella solitaria chiesetta di Santa Maria del Bando sul cielo di Atrani.",
+    ]);
+
+    TestBook::create(['title' => 'Bando sparso'])->pages()->create([
+        'number' => 1,
+        'content' => 'Il bando del sindaco fu letto in piazza; Maria lo ascoltò davanti alla chiesa di Santa Lucia.',
+    ]);
+
+    FilamentAi::ingestSync('books');
+    FullText::refreshStatistics(DB::connection());
+}
+
+function lexicalTitles(string $query): array
+{
+    $ids = (new TsVectorLexicalSearch)->candidates($query, new VectorQuery(vector: []), 10);
+
+    return array_map(
+        static fn (int $id): string => (string) DB::table(Tables::chunks().' as c')
+            ->join(Tables::documents().' as d', 'd.id', '=', 'c.document_id')
+            ->where('c.id', $id)->value('d.title'),
+        $ids,
+    );
+}
+
+it('keeps whole words next to the stems', function (): void {
+    seedBandLibrary();
+
+    $index = DB::selectOne(
+        'SELECT indexdef FROM pg_indexes WHERE tablename = ? AND indexdef ILIKE ?',
+        [Tables::chunks(), '%'.FullText::WORDS_COLUMN.'%'],
+    );
+
+    expect(FullText::hasWords(DB::connection()))->toBeTrue()
+        ->and($index->indexdef)->toContain('gin')
+        ->and(DB::table(Tables::words())->where('word', 'bando')->value('ndoc'))->toBe(2)
+        ->and(DB::table(Tables::lexemes())->where('word', 'band')->value('ndoc'))->toBe(8);
+});
+
+it('ranks a name as written above words that only share its stem', function (): void {
+    seedBandLibrary();
+
+    $titles = lexicalTitles('Santa Maria del Bando');
+
+    expect($titles[0])->toBe('Le urne romane')
+        ->and($titles[1])->toBe('Bando sparso')
+        ->and($titles)->toContain('Banda 1');
+});
+
+it('still finds other forms of a word through its stem', function (): void {
+    seedBandLibrary();
+
+    expect(lexicalTitles('bande'))->toHaveCount(8);
+});
+
+it('searches the stems alone until the whole words are counted', function (): void {
+    seedBandLibrary();
+    DB::table(Tables::words())->delete();
+
+    expect(FullText::wordsReady(DB::connection()))->toBeFalse()
+        ->and(lexicalTitles('Santa Maria del Bando'))->toHaveCount(8);
+});
+
 it('splits elided articles from the word they carry', function (): void {
     expect(TsVectorLexicalSearch::terms("Cosa ordinò dell'ingenuo fanciullo l’ortolano?"))
         ->toBe(['cosa', 'ordinò', 'ingenuo', 'fanciullo', 'ortolano']);

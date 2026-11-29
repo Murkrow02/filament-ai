@@ -39,6 +39,14 @@ final class Tables
         return self::name('lexemes');
     }
 
+    /**
+     * How many chunks each whole word occurs in (the unstemmed column).
+     */
+    public static function words(): string
+    {
+        return self::name('words');
+    }
+
     public static function runs(): string
     {
         return self::name('runs');

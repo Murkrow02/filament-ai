@@ -363,6 +363,8 @@ php artisan ai:status
 
 Embeddings are weakest at exactly what lexical search is best at: names, dates, catalogue numbers, rare proper nouns. Set `FILAMENT_AI_HYBRID_DRIVER=tsvector` to fuse a PostgreSQL full-text leg into the ranking with reciprocal rank fusion, or `scout` to use whichever engine Scout is already configured with.
 
+The `tsvector` leg keeps two columns when `tsvector_language` stems (the default, `italian`): the stemmed text, so "beccai" finds "beccaio", and the whole words, so a proper noun is not folded into a common word ("Bando" and "banda" share the stem `band`). A word scores in full where it occurs as written and at half weight where only its stem matches; adjacent query words found adjacent add again. After upgrading on a large corpus run `php artisan ai:fulltext` to fill the whole-word column: until it has run, the leg searches the stems alone.
+
 ---
 
 ## Panel agent

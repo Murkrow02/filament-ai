@@ -9,6 +9,25 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [6.9.0] - 2026-11-30
+
+### Changed
+
+- Keyword search (`tsvector`) scores a word as written above a word that only shares its stem: a
+  whole-word column (`content_words`, 'simple' configuration, with its own GIN index and `rag_words`
+  statistics) sits next to the stemmed one for stemming languages. Proper nouns are no longer
+  folded into common words ("Santa Maria del Bando" was searched as `band`, the stem of "banda",
+  and the one chunk naming the church ranked behind thousands of others by id).
+- Adjacent query words found adjacent in a chunk add to its score (up to six pairs per query).
+- Common words no longer vanish from the score: words in more than 3% of chunks do not select
+  candidates (which kept the search under its timeout on large corpora) but still score on the
+  chunks the rarer words found. A question of only common words matches their rarest three together.
+
+### Upgrade
+
+- Run the migrations, then `php artisan ai:fulltext` on a corpus over 20,000 chunks: it fills the
+  new column in batches and counts its words. Until then the search uses the stemmed column alone.
+
 ## [6.8.0] - 2026-10-22
 
 ### Added

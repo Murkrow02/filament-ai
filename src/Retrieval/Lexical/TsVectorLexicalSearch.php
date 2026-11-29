@@ -25,6 +25,14 @@ use Murkrow\FilamentAi\Support\Tables;
  * found. `websearch_to_tsquery` would AND the words, and `ts_rank` has no
  * notion of rarity, which together lose most of what a lexical leg is for.
  *
+ * A word scores in full when the chunk has it as written (the whole-word
+ * column, see FullText) and at half weight when only its stem matches: "Santa
+ * Maria del Bando" must find the two chunks with "Bando" before the five
+ * thousand with "banda". Each pair of adjacent query words found adjacent in
+ * the chunk adds again, so a name scores above its scattered words. Common
+ * words never widen the search, but they still score on the chunks the rare
+ * ones found.
+ *
  * Reads the indexed `content_tsv` column and is unavailable until its migration
  * has run: computing tsvectors on the fly means one sequential scan of every
  * chunk per query word, which on a real corpus stalls the database.
@@ -34,11 +42,23 @@ final class TsVectorLexicalSearch implements LexicalSearch
     /** Longer questions are cut: past this, extra words only add noise and cost. */
     private const MAX_TERMS = 32;
 
-    /** Words in more than this share of chunks are left to the vector leg: they barely rank, and matching them means scoring tens of thousands of chunks. */
+    /** Words in more than this share of chunks never select candidates: matching them means reading tens of thousands of chunks. They still score. */
+    private const MAX_FILTER_FREQUENCY = 0.03;
+
+    /** A question made only of words this common is left to the vector leg. */
     private const MAX_DOCUMENT_FREQUENCY = 0.08;
 
-    /** Only the rarest words of a question are matched and scored. */
-    private const MAX_SCORED_TERMS = 8;
+    /** Only the rarest words of a question are scored. */
+    private const MAX_SCORED_TERMS = 10;
+
+    /** Only the heaviest pairs of adjacent words are scored. */
+    private const MAX_SCORED_PAIRS = 6;
+
+    /** A word whose stem matches but not as written. */
+    private const STEM_WEIGHT = 0.5;
+
+    /** Two query words found next to each other, on top of the words' own score. */
+    private const PAIR_WEIGHT = 0.5;
 
     public function isAvailable(): bool
     {
@@ -52,7 +72,7 @@ final class TsVectorLexicalSearch implements LexicalSearch
      */
     public function candidates(string $query, VectorQuery $filters, int $limit): array
     {
-        $terms = self::terms($query);
+        $terms = self::sequence($query);
 
         if ($terms === [] || ! $this->isAvailable()) {
             return [];
@@ -95,77 +115,207 @@ final class TsVectorLexicalSearch implements LexicalSearch
         $connection = $this->connection();
         $chunks = Tables::chunks();
         $documents = Tables::documents();
-        $tsv = 'c.'.FullText::COLUMN;
+        $stemmed = 'c.'.FullText::COLUMN;
+        $whole = 'c.'.FullText::WORDS_COLUMN;
+        $useWords = FullText::wordsReady($connection);
 
         // Every tsquery goes into the statements below as a constant: a query
         // computed inside the statement (a CTE, a join) cannot use the GIN
         // index, and each term then costs a scan of the whole table.
-        $queries = $this->tsqueries($terms);
-
-        if ($queries === []) {
-            return [];
-        }
+        $words = $this->tsqueries($terms);
 
         $total = $this->corpusSize();
-        $cap = $total >= 1000 ? (int) ceil($total * self::MAX_DOCUMENT_FREQUENCY) : null;
-        $weights = [];
+        $large = $total >= 1000;
+        $filterCap = $large ? (int) ceil($total * self::MAX_FILTER_FREQUENCY) : null;
+        $commonCap = $large ? (int) ceil($total * self::MAX_DOCUMENT_FREQUENCY) : null;
+        $idf = static fn (int $df): float => log(1 + ($total - $df + 0.5) / ($df + 0.5));
 
-        foreach ($this->frequencies($queries, $cap) as $q => $df) {
-            // A common word in a real corpus ranks little and only widens
-            // the scan; it still counts through the vector leg.
-            if ($df <= 0 || ($cap !== null && $df > $cap)) {
+        $stemDf = $this->frequencies(array_values(array_filter(array_column($words, 'stem'))), Tables::lexemes(), FullText::COLUMN, $commonCap);
+        $wholeDf = $useWords
+            ? $this->frequencies(array_values(array_filter(array_map(static fn (array $w): ?string => $w['stem'] === null ? null : $w['whole'], $words))), Tables::words(), FullText::WORDS_COLUMN, $commonCap)
+            : [];
+
+        // One entry per content word: its full weight, the condition that
+        // earns it, and whether it is rare enough to select candidates.
+        $scored = [];
+
+        foreach ($words as $word) {
+            if ($word['stem'] === null) {
+                continue; // a stop word: it only counts inside a pair
+            }
+
+            $sdf = $stemDf[$word['stem']] ?? 0;
+            $wdf = $useWords && $word['whole'] !== null ? ($wholeDf[$word['whole']] ?? 0) : 0;
+
+            if ($sdf <= 0 && $wdf <= 0) {
                 continue;
             }
 
-            $weights[$q] = log(1 + ($total - $df + 0.5) / ($df + 0.5));
+            $key = $word['stem'].'|'.$word['whole'];
+
+            if (isset($scored[$key])) {
+                continue;
+            }
+
+            $scored[$key] = [
+                'stem' => $sdf > 0 ? $word['stem'] : null,
+                'stem_idf' => $sdf > 0 ? $idf($sdf) * ($wdf > 0 ? self::STEM_WEIGHT : 1.0) : 0.0,
+                'whole' => $wdf > 0 ? $word['whole'] : null,
+                'whole_idf' => $wdf > 0 ? $idf($wdf) : 0.0,
+                'stem_df' => $sdf,
+                'whole_df' => $wdf,
+            ];
         }
 
         // The rarest words carry the match; a long question's other words
-        // would only make the final scan wider.
-        arsort($weights);
-        $weights = array_slice($weights, 0, self::MAX_SCORED_TERMS, true);
+        // would only make the scoring wider.
+        uasort($scored, static fn (array $a, array $b): int => max($b['whole_idf'], $b['stem_idf']) <=> max($a['whole_idf'], $a['stem_idf']));
+        $scored = array_slice($scored, 0, self::MAX_SCORED_TERMS, true);
 
-        if ($weights === []) {
-            return [];
+        // Candidates: every form of a word rare enough to read cheaply.
+        $selectors = [];
+
+        foreach ($scored as $term) {
+            if ($term['whole'] !== null && ($filterCap === null || $term['whole_df'] <= $filterCap)) {
+                $selectors[] = [$whole, $term['whole']];
+            }
+
+            if ($term['stem'] !== null && ($filterCap === null || $term['stem_df'] <= $filterCap)) {
+                $selectors[] = [$stemmed, $term['stem']];
+            }
+        }
+
+        if ($selectors === []) {
+            // Only common words: the rarest few together, or nothing when it
+            // is a single common word the vector leg handles better.
+            $rarest = array_values(array_slice($scored, 0, 3, true));
+
+            if ($rarest === [] || in_array(null, array_column($rarest, 'stem'), true)
+                || (count($rarest) === 1 && $commonCap !== null && $rarest[0]['stem_df'] > $commonCap)) {
+                return [];
+            }
+
+            $where = [["{$stemmed} @@ ?::tsquery", [implode(' & ', array_map(static fn (array $t): string => "({$t['stem']})", $rarest))]]];
+        } else {
+            $byColumn = [];
+
+            foreach ($selectors as [$column, $q]) {
+                $byColumn[$column][] = "({$q})";
+            }
+
+            $where = [];
+
+            foreach ($byColumn as $column => $parts) {
+                $where[] = ["{$column} @@ ?::tsquery", [implode(' | ', array_unique($parts))]];
+            }
         }
 
         $scores = [];
         $scoreBindings = [];
-        $used = [];
 
-        foreach ($weights as $q => $idf) {
-            $scores[] = "CASE WHEN {$tsv} @@ ?::tsquery THEN ?::float8 ELSE 0 END";
-            $scoreBindings[] = (string) $q;
-            $scoreBindings[] = $idf;
-            $used[] = "({$q})";
+        foreach ($scored as $term) {
+            $cases = [];
+
+            if ($term['whole'] !== null) {
+                $cases[] = "WHEN {$whole} @@ ?::tsquery THEN ?::float8";
+                array_push($scoreBindings, $term['whole'], $term['whole_idf']);
+            }
+
+            if ($term['stem'] !== null) {
+                $cases[] = "WHEN {$stemmed} @@ ?::tsquery THEN ?::float8";
+                array_push($scoreBindings, $term['stem'], $term['stem_idf']);
+            }
+
+            $scores[] = 'CASE '.implode(' ', $cases).' ELSE 0 END';
         }
 
-        [$where, $filterBindings] = $this->filters($filters);
+        if ($useWords) {
+            foreach ($this->pairs($words, $scored) as [$q, $weight]) {
+                $scores[] = "CASE WHEN {$whole} @@ ?::tsquery THEN ?::float8 ELSE 0 END";
+                array_push($scoreBindings, $q, $weight);
+            }
+        }
+
+        [$filterSql, $filterBindings] = $this->filters($filters);
+
+        $whereSql = implode(' OR ', array_column($where, 0));
+        $whereBindings = array_merge(...array_column($where, 1));
 
         $rows = $connection->select(
             'SELECT c.id, ('.implode(' + ', $scores).") AS score
             FROM {$chunks} c
             JOIN {$documents} d ON d.id = c.document_id
-            WHERE {$tsv} @@ ?::tsquery AND c.embedded_at IS NOT NULL{$where}
+            WHERE ({$whereSql}) AND c.embedded_at IS NOT NULL{$filterSql}
             ORDER BY score DESC, c.id
             LIMIT ?",
-            [...$scoreBindings, implode(' | ', $used), ...$filterBindings, $limit],
+            [...$scoreBindings, ...$whereBindings, ...$filterBindings, $limit],
         );
 
         return array_map(static fn (object $row): int => (int) $row->id, $rows);
     }
 
     /**
-     * How many chunks each query occurs in: from the statistics table that
+     * Adjacent words of the question as whole-word phrases ("del" <-> "bando"),
+     * the heaviest first: a pair is worth the rarity of its content words, so
+     * one made of a stop word and a name still counts.
+     *
+     * @param  list<array{whole: ?string, stem: ?string}>  $words
+     * @param  array<string, array<string, mixed>>  $scored
+     * @return list<array{0: string, 1: float}>
+     */
+    private function pairs(array $words, array $scored): array
+    {
+        $kept = [];
+
+        foreach ($scored as $term) {
+            if ($term['whole'] !== null) {
+                $kept[$term['whole']] = $term['whole_idf'];
+            }
+        }
+
+        $pairs = [];
+
+        for ($i = 0; $i + 1 < count($words); $i++) {
+            [$a, $b] = [$words[$i], $words[$i + 1]];
+
+            if ($a['whole'] === null || $b['whole'] === null || $a['whole'] === $b['whole']) {
+                continue;
+            }
+
+            // A stop word is the glue of a name ("del", "di"); it adds nothing itself.
+            $weight = ($a['stem'] !== null ? ($kept[$a['whole']] ?? 0.0) : 0.0)
+                + ($b['stem'] !== null ? ($kept[$b['whole']] ?? 0.0) : 0.0);
+
+            if ($weight <= 0) {
+                continue;
+            }
+
+            $pairs["{$a['whole']} <-> {$b['whole']}"] = $weight * self::PAIR_WEIGHT;
+        }
+
+        arsort($pairs);
+
+        $out = [];
+
+        foreach (array_slice($pairs, 0, self::MAX_SCORED_PAIRS, true) as $q => $weight) {
+            $out[] = [(string) $q, $weight];
+        }
+
+        return $out;
+    }
+
+    /**
+     * How many chunks each query occurs in: from a statistics table that
      * `ai:fulltext` fills, and counted live for words it does not know yet
      * (all of them before the first refresh), stopping at `$cap`.
      *
      * @param  list<string>  $queries
      * @return array<string, int>
      */
-    private function frequencies(array $queries, ?int $cap): array
+    private function frequencies(array $queries, string $table, string $column, ?int $cap): array
     {
         $connection = $this->connection();
+        $queries = array_values(array_unique($queries));
         $known = [];
         $words = [];
 
@@ -176,8 +326,8 @@ final class TsVectorLexicalSearch implements LexicalSearch
             }
         }
 
-        if ($words !== [] && $this->hasStatistics()) {
-            $rows = $connection->table(Tables::lexemes())->whereIn('word', array_keys($words))->get(['word', 'ndoc']);
+        if ($words !== [] && $this->hasStatistics($table)) {
+            $rows = $connection->table($table)->whereIn('word', array_map(strval(...), array_keys($words)))->get(['word', 'ndoc']);
 
             foreach ($rows as $row) {
                 $known[$words[$row->word]] = (int) $row->ndoc;
@@ -193,7 +343,7 @@ final class TsVectorLexicalSearch implements LexicalSearch
                 continue;
             }
 
-            $count = 'SELECT 1 FROM '.Tables::chunks().' c WHERE c.'.FullText::COLUMN.' @@ ?::tsquery';
+            $count = 'SELECT 1 FROM '.Tables::chunks()." c WHERE c.{$column} @@ ?::tsquery";
 
             $frequencies[$q] = (int) $connection->selectOne(
                 'SELECT count(*) AS n FROM ('.$count.($cap === null ? '' : ' LIMIT '.($cap + 1)).') s',
@@ -204,12 +354,12 @@ final class TsVectorLexicalSearch implements LexicalSearch
         return $frequencies;
     }
 
-    private function hasStatistics(): bool
+    private function hasStatistics(string $table): bool
     {
         $connection = $this->connection();
 
-        return $connection->selectOne('SELECT to_regclass(?) AS t', [Tables::lexemes()])->t !== null
-            && $connection->table(Tables::lexemes())->exists();
+        return $connection->selectOne('SELECT to_regclass(?) AS t', [$table])->t !== null
+            && $connection->table($table)->exists();
     }
 
     /**
@@ -227,26 +377,34 @@ final class TsVectorLexicalSearch implements LexicalSearch
     }
 
     /**
-     * Each word as the language's tsquery (stemmed, accents folded), stop
-     * words and duplicates dropped.
+     * Each word, in question order, as the stemmed tsquery of the configured
+     * language (null for a stop word) and as a whole word.
      *
      * @param  list<string>  $terms
-     * @return list<string>
+     * @return list<array{whole: ?string, stem: ?string}>
      */
     private function tsqueries(array $terms): array
     {
         $language = FullText::language();
-        $placeholders = implode(', ', array_fill(0, count($terms), '(?)'));
+        $simple = FullText::WORDS_LANGUAGE;
+        $placeholders = implode(', ', array_fill(0, count($terms), '(?, ?::int)'));
+        $bindings = [];
+
+        foreach ($terms as $i => $term) {
+            array_push($bindings, $term, $i);
+        }
 
         $rows = $this->connection()->select(
-            "SELECT DISTINCT q FROM (
-                SELECT plainto_tsquery('{$language}'::regconfig, ".FullText::FUNCTION."(w))::text AS q
-                FROM (VALUES {$placeholders}) AS t(w)
-            ) s WHERE q <> ''",
-            $terms,
+            "SELECT plainto_tsquery('{$language}'::regconfig, ".FullText::FUNCTION."(w))::text AS stem,
+                    plainto_tsquery('{$simple}'::regconfig, ".FullText::FUNCTION."(w))::text AS whole
+             FROM (VALUES {$placeholders}) AS t(w, i) ORDER BY i",
+            $bindings,
         );
 
-        return array_map(static fn (object $row): string => (string) $row->q, $rows);
+        return array_map(static fn (object $row): array => [
+            'stem' => (string) $row->stem === '' ? null : (string) $row->stem,
+            'whole' => (string) $row->whole === '' ? null : (string) $row->whole,
+        ], $rows);
     }
 
     /**
@@ -257,9 +415,20 @@ final class TsVectorLexicalSearch implements LexicalSearch
      */
     public static function terms(string $query): array
     {
+        return array_values(array_unique(self::sequence($query)));
+    }
+
+    /**
+     * The words of a query in order, repeats included, so adjacent words
+     * stay adjacent.
+     *
+     * @return list<string>
+     */
+    private static function sequence(string $query): array
+    {
         preg_match_all('/[\p{L}\p{N}]+(?:[\'\x{2019}][\p{L}]+)?/u', mb_strtolower($query), $matches);
 
-        $terms = [];
+        $words = [];
 
         foreach ($matches[0] as $word) {
             // Elided articles ("dell'ingenuo") carry the word after the apostrophe.
@@ -269,12 +438,10 @@ final class TsVectorLexicalSearch implements LexicalSearch
                 continue;
             }
 
-            $terms[$word] = true;
+            $words[] = $word;
         }
 
-        // Keys that look like integers ("1754") come back as ints: cast, or a
-        // year in a question breaks every strict caller downstream.
-        return array_map(strval(...), array_slice(array_keys($terms), 0, self::MAX_TERMS));
+        return array_slice($words, 0, self::MAX_TERMS);
     }
 
     /**
