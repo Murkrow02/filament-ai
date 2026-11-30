@@ -231,7 +231,10 @@ return [
             'driver' => env('FILAMENT_AI_HYBRID_DRIVER', 'tsvector'), // null | tsvector | scout
             'candidates' => 100,
             'rrf_k' => 60,
-            'weight' => (float) env('FILAMENT_AI_HYBRID_WEIGHT', 0.4),
+            // Share of the fused score that goes to the keyword list. Below 0.5
+            // a chunk only keyword search found ranks under every vector hit,
+            // so a rare name sank past the reranker's window.
+            'weight' => (float) env('FILAMENT_AI_HYBRID_WEIGHT', 0.5),
             // Read by the full-text migration: changing it later means running
             // `ai:fulltext` so the stored column is rebuilt in the new language.
             'tsvector_language' => env('FILAMENT_AI_TSVECTOR_LANGUAGE', 'italian'),

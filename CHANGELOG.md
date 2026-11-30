@@ -9,6 +9,17 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [6.9.2] - 2026-11-30
+
+### Changed
+
+- The keyword list now weighs as much as the vector one in the fused ranking
+  (`retrieval.hybrid.weight`, `FILAMENT_AI_HYBRID_WEIGHT`, 0.4 -> 0.5). At 0.4 a passage
+  that only keyword search found ranked below every vector hit and missed the reranker's
+  window: on 100 rare names sampled from a 260k-chunk library, the exact name found its book
+  for 20 against 99 for keyword search alone; at 0.5, 97. Paraphrase questions are unchanged
+  and literal ones improve (MRR 0.657 -> 0.720). Set the variable back to 0.4 for the old ranking.
+
 ## [6.9.1] - 2026-11-30
 
 ### Fixed

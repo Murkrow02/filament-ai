@@ -91,7 +91,7 @@ final class DefaultRetriever implements Retriever
 
         $lexical = $this->lexicalSearch($options);
         $rewriteWeight = (float) config('filament-ai.retrieval.expansion.weight', 0.7);
-        $lexicalWeight = (float) config('filament-ai.retrieval.hybrid.weight', 0.35);
+        $lexicalWeight = (float) config('filament-ai.retrieval.hybrid.weight', 0.5);
 
         /** @var array<int, ScoredChunk> $pool best cosine seen for each chunk */
         $pool = [];

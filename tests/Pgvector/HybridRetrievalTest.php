@@ -275,3 +275,51 @@ it('orders by the reranker and keeps the fused order when it fails', function ()
         ->and(titles($flat)[0])->toBe('Il conto di Giovanni')
         ->and($flat->chunks->first()->score)->not->toBe(0.0);
 });
+
+it('lets the reranker see a rare name only the keyword leg found', function (): void {
+    // Fake embeddings rank chunks arbitrarily: a hundred fillers fill the
+    // vector list ahead of the one chunk that names the church.
+    foreach (range(1, 100) as $i) {
+        TestBook::create(['title' => "Riempitivo {$i}"])->pages()->create([
+            'number' => 1,
+            'content' => "Pagina {$i} di una cronaca qualunque, con fatti del paese e del suo porto.",
+        ]);
+    }
+
+    TestBook::create(['title' => 'Le urne romane'])->pages()->create([
+        'number' => 34,
+        'content' => 'La solitaria chiesetta di Santa Maria del Bando sul cielo di Atrani.',
+    ]);
+
+    FilamentAi::ingestSync('books');
+    FullText::refreshStatistics(DB::connection());
+
+    app(RerankerManager::class)->register('knows-the-name', fn () => new class implements Reranker
+    {
+        public function score(string $question, array $passages): array
+        {
+            return array_map(static fn (string $p): float => str_contains($p, 'Bando') ? 0.9 : 0.1, $passages);
+        }
+
+        public function isAvailable(): bool
+        {
+            return true;
+        }
+    });
+
+    $search = fn () => titles(app(Retriever::class)->retrieve('Santa Maria del Bando', new RetrievalOptions(
+        topK: 5, fetchK: 20, minScore: 0.0, hybridDriver: 'tsvector', rerankDriver: 'knows-the-name', mmr: false,
+    )));
+
+    config(['filament-ai.retrieval.rerank.candidates' => 10]);
+
+    // The old default: the keyword hit fused below the reranker's window.
+    config(['filament-ai.retrieval.hybrid.weight' => 0.4]);
+    $before = $search();
+
+    config(['filament-ai.retrieval.hybrid.weight' => (require __DIR__.'/../../config/filament-ai.php')['retrieval']['hybrid']['weight']]);
+    $after = $search();
+
+    expect($before)->not->toContain('Le urne romane')
+        ->and($after[0])->toBe('Le urne romane');
+});
