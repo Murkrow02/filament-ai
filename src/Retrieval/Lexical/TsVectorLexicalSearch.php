@@ -42,8 +42,11 @@ final class TsVectorLexicalSearch implements LexicalSearch
     /** Longer questions are cut: past this, extra words only add noise and cost. */
     private const MAX_TERMS = 32;
 
-    /** Words in more than this share of chunks never select candidates: matching them means reading tens of thousands of chunks. They still score. */
-    private const MAX_FILTER_FREQUENCY = 0.03;
+    /** Words in more than this share of chunks never select candidates: every candidate is read and scored, so a common word costs seconds. They still score. */
+    private const MAX_FILTER_FREQUENCY = 0.01;
+
+    /** Only the rarest words select candidates; the others score the ones those found. */
+    private const MAX_SELECTING_TERMS = 4;
 
     /** A question made only of words this common is left to the vector leg. */
     private const MAX_DOCUMENT_FREQUENCY = 0.08;
@@ -89,15 +92,16 @@ final class TsVectorLexicalSearch implements LexicalSearch
                 }
 
                 // SET LOCAL outlives a savepoint: when the caller already had a
-                // transaction open, put its own timeout back afterwards.
+                // transaction open, put its own timeout back afterwards. On a
+                // timeout the rollback undoes the SET LOCAL by itself, and the
+                // aborted transaction would refuse the reset anyway.
                 $previous = (string) $this->connection()->selectOne('SHOW statement_timeout')->statement_timeout;
                 $this->connection()->statement("SET LOCAL statement_timeout = {$timeout}");
 
-                try {
-                    return $this->search($terms, $filters, $limit);
-                } finally {
-                    $this->connection()->statement('SELECT set_config(?, ?, true)', ['statement_timeout', $previous]);
-                }
+                $ids = $this->search($terms, $filters, $limit);
+                $this->connection()->statement('SELECT set_config(?, ?, true)', ['statement_timeout', $previous]);
+
+                return $ids;
             });
         } catch (QueryException $exception) {
             report($exception);
@@ -172,16 +176,23 @@ final class TsVectorLexicalSearch implements LexicalSearch
         uasort($scored, static fn (array $a, array $b): int => max($b['whole_idf'], $b['stem_idf']) <=> max($a['whole_idf'], $a['stem_idf']));
         $scored = array_slice($scored, 0, self::MAX_SCORED_TERMS, true);
 
-        // Candidates: every form of a word rare enough to read cheaply.
+        // Candidates: the rarest few words, as written when the corpus has
+        // them so, by their stem otherwise. Every candidate is read and scored
+        // against every word, so each selector must stay narrow: on 250k chunks
+        // ten words in both forms meant tens of thousands of rows and seconds.
         $selectors = [];
 
         foreach ($scored as $term) {
-            if ($term['whole'] !== null && ($filterCap === null || $term['whole_df'] <= $filterCap)) {
-                $selectors[] = [$whole, $term['whole']];
+            if (count($selectors) >= self::MAX_SELECTING_TERMS) {
+                break;
             }
 
-            if ($term['stem'] !== null && ($filterCap === null || $term['stem_df'] <= $filterCap)) {
-                $selectors[] = [$stemmed, $term['stem']];
+            [$column, $q, $df] = $term['whole'] !== null
+                ? [$whole, $term['whole'], $term['whole_df']]
+                : [$stemmed, $term['stem'], $term['stem_df']];
+
+            if ($filterCap === null || $df <= $filterCap) {
+                $selectors[] = [$column, $q];
             }
         }
 

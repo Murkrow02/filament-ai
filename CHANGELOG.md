@@ -9,6 +9,16 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [6.9.1] - 2026-11-30
+
+### Fixed
+
+- Keyword search ran past its timeout on large corpora (7 s for one rewritten question on 260k
+  chunks): only the four rarest words now select candidates, as written when the corpus has them
+  so and by stem otherwise, and only when in at most 1% of chunks. The other words still score.
+- A keyword search that timed out logged a second error ("current transaction is aborted") from
+  resetting the timeout inside the aborted transaction.
+
 ## [6.9.0] - 2026-11-30
 
 ### Changed
@@ -19,7 +29,7 @@ Versions before 2.0.0 were released under the package's former name,
   folded into common words ("Santa Maria del Bando" was searched as `band`, the stem of "banda",
   and the one chunk naming the church ranked behind thousands of others by id).
 - Adjacent query words found adjacent in a chunk add to its score (up to six pairs per query).
-- Common words no longer vanish from the score: words in more than 3% of chunks do not select
+- Common words no longer vanish from the score: words in more than 3% (1% since 6.9.1) of chunks do not select
   candidates (which kept the search under its timeout on large corpora) but still score on the
   chunks the rarer words found. A question of only common words matches their rarest three together.
 
