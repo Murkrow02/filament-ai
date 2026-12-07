@@ -18,7 +18,6 @@ use Murkrow\FilamentAi\Filament\Pages\KnowledgeSettings;
 use Murkrow\FilamentAi\Filament\FilamentAiPlugin;
 use Murkrow\FilamentAi\Filament\Resources\DocumentResource;
 use Murkrow\FilamentAi\Filament\Resources\IngestionRunResource;
-use Murkrow\FilamentAi\Filament\Resources\QueryResource;
 use Murkrow\FilamentAi\Filament\Widgets\KnowledgeStatsOverview;
 use Murkrow\FilamentAi\Filament\Widgets\LatestRunsTable;
 use Murkrow\FilamentAi\Models\Document;
@@ -48,7 +47,7 @@ it('registers its pages, resources and widgets with the host panel', function ()
     $panel = Filament::getPanel('testing');
 
     expect($panel->getPages())->toContain(KnowledgeDashboard::class, IngestKnowledge::class, KnowledgePlayground::class, KnowledgeSettings::class)
-        ->and($panel->getResources())->toContain(IngestionRunResource::class, DocumentResource::class, QueryResource::class)
+        ->and($panel->getResources())->toContain(IngestionRunResource::class, DocumentResource::class)
         ->and($panel->getWidgets())->toContain(KnowledgeStatsOverview::class);
 });
 
@@ -64,13 +63,13 @@ it('registers nothing when the panel integration is switched off', function (): 
 
 it('honours the per-page config switches', function (): void {
     config()->set('filament-ai.filament.pages.playground', false);
-    config()->set('filament-ai.filament.resources.queries', false);
+    config()->set('filament-ai.filament.resources.documents', false);
 
     $panel = Panel::make()->id('switched');
     FilamentAiPlugin::make()->register($panel);
 
     expect($panel->getPages())->not->toContain(KnowledgePlayground::class)
-        ->and($panel->getResources())->not->toContain(QueryResource::class)
+        ->and($panel->getResources())->not->toContain(DocumentResource::class)
         ->and($panel->getPages())->toContain(KnowledgeDashboard::class);
 });
 
@@ -132,55 +131,18 @@ it('starts a run from the ingestion form', function (): void {
         ->and($run->chunking_params['target_tokens'])->toBe(256);
 });
 
-it('answers a question from the playground and shows the passages', function (): void {
+it('retrieves from the playground without calling a model', function (): void {
     seedForPanel();
 
-    Livewire::test(KnowledgePlayground::class)
+    $component = Livewire::test(KnowledgePlayground::class)
         ->assertOk()
-        ->fillForm(['question' => 'chi convoco il consiglio?', 'answer_mode' => true])
+        ->fillForm(['question' => 'mura e porte'])
         ->call('run')
         ->assertHasNoErrors()
         ->assertSee('Retrieved passages');
-});
 
-it('hides the model dropdown when no models are configured', function (): void {
-    seedForPanel();
-
-    config()->set('filament-ai.llm.available_models', []);
-
-    Livewire::test(KnowledgePlayground::class)
-        ->assertOk()
-        ->assertFormFieldIsHidden('model');
-});
-
-it('lets the playground override the model per query', function (): void {
-    seedForPanel();
-
-    config()->set('filament-ai.llm.available_models', [
-        'fake-a' => 'Fake A',
-        'fake-b' => 'Fake B',
-    ]);
-
-    $component = Livewire::test(KnowledgePlayground::class)
-        ->assertOk()
-        ->assertFormFieldIsVisible('model')
-        ->fillForm(['question' => 'chi convoco il consiglio?', 'answer_mode' => true, 'model' => 'fake-b'])
-        ->call('run')
-        ->assertHasNoErrors();
-
-    expect($component->get('diagnostics')['model'] ?? null)->toBe('fake-b');
-});
-
-it('retrieves without calling the model when answering is off', function (): void {
-    seedForPanel();
-
-    $component = Livewire::test(KnowledgePlayground::class)
-        ->fillForm(['question' => 'mura e porte', 'answer_mode' => false])
-        ->call('run')
-        ->assertHasNoErrors();
-
-    expect($component->get('answer'))->toBeNull()
-        ->and($component->get('passages'))->not->toBeEmpty();
+    expect($component->get('passages'))->not->toBeEmpty()
+        ->and($component->get('diagnostics'))->toHaveKey('retrieval');
 });
 
 it('saves and reverts runtime settings', function (): void {
@@ -249,16 +211,6 @@ it('browses indexed documents and their chunks', function (): void {
     Livewire::test(DocumentResource\Pages\ViewDocument::class, ['record' => $document->getKey()])
         ->assertOk()
         ->assertSee('Cronaca cittadina');
-});
-
-it('lists answered questions', function (): void {
-    seedForPanel();
-
-    FilamentAi::ask('chi convoco il consiglio?');
-
-    Livewire::test(QueryResource\Pages\ListQueries::class)
-        ->assertOk()
-        ->assertSee('chi convoco il consiglio?');
 });
 
 it('does not poll an idle dashboard', function (): void {
@@ -332,6 +284,6 @@ it('registers no knowledge surface when the knowledge base is off', function ():
     FilamentAiPlugin::make()->register($panel);
 
     expect($panel->getPages())->not->toContain(KnowledgeDashboard::class, IngestKnowledge::class, KnowledgePlayground::class, KnowledgeSettings::class)
-        ->and($panel->getResources())->not->toContain(IngestionRunResource::class, DocumentResource::class, QueryResource::class)
+        ->and($panel->getResources())->not->toContain(IngestionRunResource::class, DocumentResource::class)
         ->and($panel->getWidgets())->not->toContain(KnowledgeStatsOverview::class);
 });

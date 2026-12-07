@@ -4,13 +4,13 @@
 [![Latest Version](https://img.shields.io/packagist/v/murkrow/filament-ai.svg)](https://packagist.org/packages/murkrow/filament-ai)
 [![License](https://img.shields.io/packagist/l/murkrow/filament-ai.svg)](LICENSE.md)
 
-An assistant for Filament panels, on a knowledge base you describe in configuration: chunking, embeddings, pgvector retrieval, grounded answering, agent tools over your own resources, an MCP server and a control panel.
+An assistant for Filament panels, on a knowledge base you describe in configuration: chunking, embeddings, pgvector retrieval, an assistant that cites its sources, agent tools over your own resources, an MCP server and a control panel.
 
 The package knows nothing about your models. You describe them once in `config/filament-ai.php` — a model, a relation that yields ordered text, a couple of columns — and everything else follows: ingestion, incremental re-indexing, semantic search with page-accurate citations, a chat endpoint, an MCP server for external agents, and a dashboard to drive it all.
 
 ```php
-FilamentAi::ask('Who convened the council, and when?')->answer;
-// "The podestà Guido Novello convened the general council in March. [#1]"
+FilamentAi::search('Who convened the council, and when?');
+// the passages, ranked, each with its document and page
 ```
 
 ## Requirements
@@ -301,43 +301,23 @@ Every parameter is configurable per source, and the chunker is deterministic: th
 
 ---
 
-## Searching and answering
+## Searching
 
 ```php
 use Murkrow\FilamentAi\Facades\FilamentAi;
-use Murkrow\FilamentAi\Data\{AnswerOptions, RetrievalOptions};
+use Murkrow\FilamentAi\Data\RetrievalOptions;
 
-// Retrieval only — no model call, no cost.
-$chunks = FilamentAi::search('who convened the council?');
-
-// Grounded answer with citations.
-$result = FilamentAi::ask('who convened the council?', new AnswerOptions(
-    retrieval: new RetrievalOptions(
-        sourceKeys:   ['books'],
-        externalIds:  ['42'],       // one book
-        positionFrom: 10,           // pages 10–20
-        positionTo:   20,
-        topK:         6,
-    ),
+// Retrieval only: no model call, no cost.
+$chunks = FilamentAi::search('who convened the council?', new RetrievalOptions(
+    sourceKeys:   ['books'],
+    externalIds:  ['42'],       // one book
+    positionFrom: 10,           // pages 10–20
+    positionTo:   20,
+    topK:         6,
 ));
-
-$result->answer;                    // the text
-$result->refused;                   // true when the corpus could not support it
-$result->usedCitations();           // only the ones the model actually cited
-$result->usage->costUsd();
 ```
 
-Streaming:
-
-```php
-$stream = FilamentAi::stream($question);
-
-foreach ($stream as $delta) {
-    echo $delta;
-}
-
-$result = $stream->getReturn();
-```
+Questions are asked to the assistant (below), which searches with the same pipeline and cites what it read. The single-question answerer (`FilamentAi::ask()`, `ai:ask`, the MCP `answer_question` tool, the Questions log) was removed in 7.0.0.
 
 ### The retrieval pipeline
 
@@ -347,15 +327,8 @@ Two stages earn particular mention. **De-duplication is mandatory, not cosmetic*
 
 Filters compile to SQL and run inside the ranking query, so a question scoped to one book touches only that book's vectors. For anything the declarative filters cannot express, `RetrievalOptions::$constrain` takes a closure over the Eloquent builder.
 
-### Grounding
-
-The system prompt is a publishable Blade view. The default is deliberately strict: answer only from the numbered context blocks, cite every claim as `[#n]`, refuse rather than speculate, never invent a page number, and quote OCR text as it is rather than silently correcting it.
-
-Two guardrails are enforced in code rather than trusted to the model: **when retrieval returns nothing the model is never called at all** (an LLM handed no context will answer from its parameters, which is the exact failure a grounded system exists to prevent), and an answer citing nothing is treated as ungrounded and reported as a refusal.
-
 ```bash
 php artisan ai:search "chi era il podestà" --source=books --from=40 --to=60
-php artisan ai:ask "chi era il podestà" --stream
 php artisan ai:status
 ```
 
@@ -762,7 +735,7 @@ class Assistant extends \Murkrow\FilamentAi\Agent\PanelAssistant
 'agent' => ['assistant' => \App\Ai\Assistant::class],
 ```
 
-Override `instructions()` itself only to replace the whole prompt; the sections above then stop applying. The knowledge base's own answers (`FilamentAi::ask()`, the playground, the MCP answer tool) use a different prompt: the Blade views in `resources/views/prompts/`, chosen by `filament-ai.answering.system_view` / `context_view` / `user_view`.
+Override `instructions()` itself only to replace the whole prompt; the sections above then stop applying.
 
 ---
 
@@ -774,7 +747,6 @@ With `laravel/mcp` installed, the package registers a server automatically — n
 |---|---|
 | `search_knowledge` | semantic search, filterable by source, document and position range |
 | `fetch_document` | read a contiguous span around a hit |
-| `answer_question` | full server-side RAG with citations |
 | `documents` (resource) | what is indexed, so a client can discover identifiers before searching |
 | `grounded_answer` (prompt) | instructions for a client that drives retrieval itself |
 
@@ -805,7 +777,7 @@ That is the whole installation. Add `'Knowledge'` to your panel's `navigationGro
 
 Everything under it is gated by `filament-ai.filament.authorize`. Among the pages:
 
-- **Questions** (`/ai/queries`) -- the knowledge base's own answers: the playground, `ai:ask`, MCP.
+- **Playground** (`/ai/playground`) -- what retrieval finds for a question, passage by passage, with scores; no model is called.
 - **Assistant conversations** (`/ai/conversations`) -- every conversation anyone had with the assistant, read-only: who asked what and when, the answer, each tool it called with its arguments and result, tokens, and the error a failed turn died with. Filter by user or by failures. Switch it off with `filament-ai.filament.resources.conversations`.
 
 ### Styling
@@ -1077,7 +1049,7 @@ Everything behind a contract can be replaced by binding your own implementation:
 | `EmbeddingProvider` | laravel/ai | an in-house inference service |
 | `LanguageModel` | laravel/ai | a bespoke client |
 | `Chunker` | `SlidingWindowChunker` | structure-aware splitting |
-| `Retriever` / `Answerer` | defaults | a different pipeline |
+| `Retriever` | default | a different pipeline |
 | `LexicalSearch` | none | your own keyword engine |
 | `TokenEstimator` | heuristic | `TiktokenEstimator` for exact counts |
 

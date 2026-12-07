@@ -21,9 +21,8 @@ use Throwable;
 /**
  * Every conversation anyone had with the assistant, read-only.
  *
- * The question log (QueryResource) records the knowledge base's own answers;
- * the assistant keeps its conversations in laravel/ai's tables instead, which
- * no page showed. This is the page for whoever answers for the assistant:
+ * The assistant keeps its conversations in laravel/ai's tables. This is the
+ * page for whoever answers for the assistant:
  * who asked what, what it did to answer -- tool by tool, with arguments and
  * results -- what it cost, and where it failed. Gated like the other
  * knowledge pages (`filament-ai.filament.authorize`), never editable.

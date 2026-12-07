@@ -20,17 +20,13 @@ use Murkrow\FilamentAi\Agent\Chat\HostTools;
 use Murkrow\FilamentAi\Agent\Resources\ResourceToolRegistry;
 use Murkrow\FilamentAi\Agent\Sandbox\SandboxManager;
 use Murkrow\FilamentAi\Agent\WebSearch\WebSearchManager;
-use Murkrow\FilamentAi\Answering\BladePromptRenderer;
-use Murkrow\FilamentAi\Answering\DefaultAnswerer;
 use Murkrow\FilamentAi\Chat\ChatAbilities;
 use Murkrow\FilamentAi\Chunking\SlidingWindowChunker;
 use Murkrow\FilamentAi\Chunking\TokenEstimatorFactory;
-use Murkrow\FilamentAi\Contracts\Answerer;
 use Murkrow\FilamentAi\Contracts\Chunker;
 use Murkrow\FilamentAi\Contracts\CodeSandbox;
 use Murkrow\FilamentAi\Contracts\EmbeddingProvider;
 use Murkrow\FilamentAi\Contracts\LanguageModel;
-use Murkrow\FilamentAi\Contracts\PromptRenderer;
 use Murkrow\FilamentAi\Contracts\Retriever;
 use Murkrow\FilamentAi\Contracts\VectorStore;
 use Murkrow\FilamentAi\Contracts\WebSearchEngine;
@@ -116,7 +112,6 @@ class FilamentAiServiceProvider extends ServiceProvider
                     Console\SearchCommand::class,
                     Console\EvalCommand::class,
                     Console\FullTextCommand::class,
-                    Console\AskCommand::class,
                     Console\StatusCommand::class,
                     Console\PurgeCommand::class,
                     Console\SourcesCommand::class,
@@ -349,9 +344,7 @@ class FilamentAiServiceProvider extends ServiceProvider
         $this->app->singleton(TokenEstimatorFactory::class);
 
         $this->app->singleton(Chunker::class, SlidingWindowChunker::class);
-        $this->app->singleton(PromptRenderer::class, BladePromptRenderer::class);
         $this->app->singleton(Retriever::class, DefaultRetriever::class);
-        $this->app->singleton(Answerer::class, DefaultAnswerer::class);
 
         $this->app->singleton(FilamentAiManager::class);
     }

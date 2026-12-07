@@ -102,15 +102,6 @@ it('reports when a search matches nothing', function (): void {
         ->assertExitCode(0);
 });
 
-it('answers a question from the command line', function (): void {
-    seedForCommands();
-    FilamentAi::ingestSync('books');
-
-    $this->artisan('ai:ask', ['question' => ['chi', 'convoco', 'il', 'consiglio']])
-        ->expectsOutputToContain('Sources:')
-        ->assertExitCode(0);
-});
-
 it('reports corpus status', function (): void {
     seedForCommands();
     FilamentAi::ingestSync('books');

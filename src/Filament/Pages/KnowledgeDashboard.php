@@ -11,7 +11,6 @@ use Murkrow\FilamentAi\Ingestion\CostCalculator;
 use Murkrow\FilamentAi\Models\Chunk;
 use Murkrow\FilamentAi\Models\Document;
 use Murkrow\FilamentAi\Models\IngestionRun;
-use Murkrow\FilamentAi\Models\QueryLog;
 
 /**
  * The overview: corpus health, throughput, coverage and recent activity.
@@ -46,7 +45,6 @@ class KnowledgeDashboard extends Page
     public array $throughputByHour = [];
 
     /** @var array<int, array<string, mixed>> */
-    public array $queryVolumeByDay = [];
 
     /** @var array<int, array<string, mixed>> */
     public array $recentRuns = [];
@@ -68,7 +66,6 @@ class KnowledgeDashboard extends Page
         $this->stats = $this->computeStats();
         $this->coverageBySource = $this->computeCoverageBySource();
         $this->throughputByHour = $this->computeThroughputByHour();
-        $this->queryVolumeByDay = $this->computeQueryVolumeByDay();
         $this->recentRuns = $this->computeRecentRuns();
     }
 
@@ -95,10 +92,7 @@ class KnowledgeDashboard extends Page
 
         $coverage = $chunks > 0 ? (int) round($embedded / $chunks * 100) : 0;
 
-        $spend = (int) IngestionRun::query()->sum('cost_micros')
-            + (int) QueryLog::query()->sum('cost_micros');
-
-        $avgLatency = (int) round((float) QueryLog::query()->avg('latency_ms'));
+        $spend = (int) IngestionRun::query()->sum('cost_micros');
 
         return [
             'documents' => $documents,
@@ -108,8 +102,6 @@ class KnowledgeDashboard extends Page
             'pending' => $pending,
             'stale' => $stale,
             'spend' => CostCalculator::format($spend, 2),
-            'queries' => QueryLog::query()->count(),
-            'avgLatency' => $avgLatency,
         ];
     }
 
@@ -166,46 +158,6 @@ class KnowledgeDashboard extends Page
 
         foreach ($rows as &$row) {
             $row['percent'] = (int) round($row['count'] / $max * 100);
-        }
-
-        return $rows;
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
-    private function computeQueryVolumeByDay(): array
-    {
-        $since = now()->subDays(29)->startOfDay();
-
-        $queries = QueryLog::query()
-            ->where('created_at', '>=', $since)
-            ->get(['created_at', 'refused']);
-
-        $rows = [];
-        $max = 1;
-
-        for ($cursor = $since; $cursor <= now(); $cursor = $cursor->addDay()) {
-            $key = $cursor->format('Y-m-d');
-
-            $ofDay = $queries->filter(
-                static fn (QueryLog $query): bool => $query->created_at?->format('Y-m-d') === $key,
-            );
-
-            $answered = $ofDay->where('refused', false)->count();
-            $refused = $ofDay->where('refused', true)->count();
-            $max = max($max, $answered + $refused);
-
-            $rows[] = [
-                'label' => $cursor->format('d/m'),
-                'answered' => $answered,
-                'refused' => $refused,
-            ];
-        }
-
-        foreach ($rows as &$row) {
-            $row['answeredPercent'] = (int) round($row['answered'] / $max * 100);
-            $row['refusedPercent'] = (int) round($row['refused'] / $max * 100);
         }
 
         return $rows;

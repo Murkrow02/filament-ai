@@ -21,7 +21,6 @@ use Murkrow\FilamentAi\Filament\Pages\KnowledgeSettings;
 use Murkrow\FilamentAi\Filament\Resources\AssistantConversationResource;
 use Murkrow\FilamentAi\Filament\Resources\DocumentResource;
 use Murkrow\FilamentAi\Filament\Resources\IngestionRunResource;
-use Murkrow\FilamentAi\Filament\Resources\QueryResource;
 use Murkrow\FilamentAi\Filament\Widgets\IngestionThroughputChart;
 use Murkrow\FilamentAi\Filament\Widgets\KnowledgeStatsOverview;
 use Murkrow\FilamentAi\Filament\Widgets\LatestRunsTable;
@@ -142,7 +141,6 @@ class FilamentAiPlugin implements Plugin
         return array_values(array_filter([
             Knowledge::enabled() && config('filament-ai.filament.resources.runs', true) ? IngestionRunResource::class : null,
             Knowledge::enabled() && config('filament-ai.filament.resources.documents', true) ? DocumentResource::class : null,
-            Knowledge::enabled() && config('filament-ai.filament.resources.queries', true) ? QueryResource::class : null,
             config('filament-ai.agent.enabled', true) && config('filament-ai.filament.resources.conversations', true) ? AssistantConversationResource::class : null,
         ]));
     }

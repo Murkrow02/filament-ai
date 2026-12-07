@@ -53,7 +53,7 @@
             [
                 'label' => __('filament-ai::messages.dashboard.spend'),
                 'value' => $stats['spend'],
-                'note' => __('filament-ai::messages.dashboard.spend_note', ['queries' => number_format($stats['queries']), 'ms' => $stats['avgLatency']]),
+                'note' => __('filament-ai::messages.dashboard.spend_note'),
                 'color' => null,
             ],
         ] as $stat)
@@ -98,26 +98,6 @@
             @endforelse
         </x-filament::section>
     </div>
-
-    {{-- Query volume --}}
-    <x-filament::section :heading="__('filament-ai::messages.dashboard.questions_per_day')">
-        <div style="display:flex;align-items:flex-end;gap:1px;height:8rem;overflow-x:auto;">
-            @foreach ($queryVolumeByDay as $day)
-                <div
-                    style="flex:1 1 0;min-width:6px;display:flex;flex-direction:column-reverse;border-radius:2px 2px 0 0;overflow:hidden;"
-                    title="{{ $day['label'] }} — {{ $day['answered'] }} / {{ $day['refused'] }}"
-                >
-                    <div style="background:var(--success-500);opacity:.75;height:{{ $day['answeredPercent'] }}%"></div>
-                    <div style="background:var(--danger-500);opacity:.75;height:{{ $day['refusedPercent'] }}%"></div>
-                </div>
-            @endforeach
-        </div>
-
-        <div style="display:flex;gap:1rem;font-size:.75rem;color:var(--fai-muted);margin-top:.5rem;">
-            <span><span style="display:inline-block;width:.5rem;height:.5rem;border-radius:9999px;background:var(--success-500);"></span> {{ __('filament-ai::messages.dashboard.answered') }}</span>
-            <span><span style="display:inline-block;width:.5rem;height:.5rem;border-radius:9999px;background:var(--danger-500);"></span> {{ __('filament-ai::messages.dashboard.refused') }}</span>
-        </div>
-    </x-filament::section>
 
     {{-- Recent runs --}}
     <x-filament::section :heading="__('filament-ai::messages.dashboard.recent_runs')" :description="__('filament-ai::messages.dashboard.snapshot')">

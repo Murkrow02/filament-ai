@@ -9,6 +9,20 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-07
+
+### Removed
+
+- The single-question answerer: `FilamentAi::ask()` / `stream()`, the `Answerer` and
+  `PromptRenderer` contracts, `DefaultAnswerer`, `AnswerOptions` / `AnswerResult`, the
+  `QueryAnswered` event, the `ai:ask` command, the MCP `answer_question` tool, the
+  **Questions** resource and the dashboard's question stats, and the `answering.*` settings
+  except `answering.language`. The assistant is the way to ask: it searches with the same
+  pipeline and cites what it read.
+- The playground no longer generates an answer: it shows what retrieval finds, with no model call.
+- The `rag_query_citations`, `rag_queries` and `rag_conversations` tables are dropped by a
+  migration (not reversible).
+
 ## [6.9.2] - 2026-11-30
 
 ### Changed

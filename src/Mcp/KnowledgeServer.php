@@ -8,7 +8,6 @@ use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Version;
 use Murkrow\FilamentAi\Mcp\Prompts\GroundedAnswerPrompt;
 use Murkrow\FilamentAi\Mcp\Resources\DocumentsResource;
-use Murkrow\FilamentAi\Mcp\Tools\AnswerQuestionTool;
 use Murkrow\FilamentAi\Mcp\Tools\FetchDocumentTool;
 use Murkrow\FilamentAi\Mcp\Tools\SearchKnowledgeTool;
 
@@ -29,7 +28,6 @@ class KnowledgeServer extends Server
     protected array $tools = [
         SearchKnowledgeTool::class,
         FetchDocumentTool::class,
-        AnswerQuestionTool::class,
     ];
 
     /**

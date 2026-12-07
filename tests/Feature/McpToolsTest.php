@@ -6,7 +6,6 @@ use Murkrow\FilamentAi\Facades\FilamentAi;
 use Murkrow\FilamentAi\Mcp\KnowledgeServer;
 use Murkrow\FilamentAi\Mcp\Prompts\GroundedAnswerPrompt;
 use Murkrow\FilamentAi\Mcp\Resources\DocumentsResource;
-use Murkrow\FilamentAi\Mcp\Tools\AnswerQuestionTool;
 use Murkrow\FilamentAi\Mcp\Tools\FetchDocumentTool;
 use Murkrow\FilamentAi\Mcp\Tools\SearchKnowledgeTool;
 use Murkrow\FilamentAi\Tests\Fixtures\TestBook;
@@ -79,9 +78,9 @@ it('names the search tool from config so a host can rename it', function (): voi
 });
 
 it('lets a tool be switched off entirely', function (): void {
-    config()->set('filament-ai.mcp.tools.answer.enabled', false);
+    config()->set('filament-ai.mcp.tools.fetch.enabled', false);
 
-    expect((new AnswerQuestionTool)->shouldRegister())->toBeFalse()
+    expect((new FetchDocumentTool)->shouldRegister())->toBeFalse()
         ->and((new SearchKnowledgeTool)->shouldRegister())->toBeTrue();
 });
 
@@ -103,15 +102,6 @@ it('reports an unknown document instead of returning nothing', function (): void
 
     KnowledgeServer::tool(FetchDocumentTool::class, ['document_id' => '99999'])
         ->assertHasErrors();
-});
-
-it('answers a question with its sources listed', function (): void {
-    seedForMcp();
-
-    KnowledgeServer::tool(AnswerQuestionTool::class, ['question' => 'chi convoco il consiglio?'])
-        ->assertOk()
-        ->assertSee('Sources:')
-        ->assertSee('document_id');
 });
 
 it('lists the indexed documents so a client can discover identifiers', function (): void {

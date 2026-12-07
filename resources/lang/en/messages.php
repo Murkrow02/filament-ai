@@ -20,7 +20,7 @@ return [
         'stale_note' => 'Embedded with another model',
         'stale_none' => 'All current',
         'spend' => 'Spend to date',
-        'spend_note' => ':queries queries, avg :ms ms',
+        'spend_note' => 'ingestion',
 
         'throughput' => 'Embedding throughput (last 24h)',
         'throughput_help' => 'A flat line during a run means workers have stalled or the provider is throttling.',

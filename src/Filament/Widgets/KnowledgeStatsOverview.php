@@ -11,7 +11,6 @@ use Murkrow\FilamentAi\Ingestion\CostCalculator;
 use Murkrow\FilamentAi\Models\Chunk;
 use Murkrow\FilamentAi\Models\Document;
 use Murkrow\FilamentAi\Models\IngestionRun;
-use Murkrow\FilamentAi\Models\QueryLog;
 
 /**
  * The five numbers that answer "is the knowledge base healthy?".
@@ -49,10 +48,7 @@ class KnowledgeStatsOverview extends StatsOverviewWidget
 
         $coverage = $chunks > 0 ? (int) round($embedded / $chunks * 100) : 0;
 
-        $spend = (int) IngestionRun::query()->sum('cost_micros')
-            + (int) QueryLog::query()->sum('cost_micros');
-
-        $avgLatency = (int) round((float) QueryLog::query()->avg('latency_ms'));
+        $spend = (int) IngestionRun::query()->sum('cost_micros');
 
         return [
             Stat::make('Documents', number_format($documents))
@@ -76,7 +72,7 @@ class KnowledgeStatsOverview extends StatsOverviewWidget
                 ->color($stale > 0 ? 'danger' : 'success'),
 
             Stat::make('Spend to date', CostCalculator::format($spend, 2))
-                ->description(number_format(QueryLog::query()->count()).' queries, avg '.$avgLatency.' ms')
+                ->description('Ingestion')
                 ->descriptionIcon('heroicon-m-banknotes')
                 ->color('gray'),
         ];

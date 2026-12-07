@@ -5,13 +5,9 @@ declare(strict_types=1);
 namespace Murkrow\FilamentAi;
 
 use Closure;
-use Generator;
 use Illuminate\Support\Collection;
-use Murkrow\FilamentAi\Contracts\Answerer;
 use Murkrow\FilamentAi\Contracts\KnowledgeSource;
 use Murkrow\FilamentAi\Contracts\Retriever;
-use Murkrow\FilamentAi\Data\AnswerOptions;
-use Murkrow\FilamentAi\Data\AnswerResult;
 use Murkrow\FilamentAi\Data\IngestionEstimate;
 use Murkrow\FilamentAi\Data\RetrievalOptions;
 use Murkrow\FilamentAi\Data\ScoredChunk;
@@ -36,7 +32,6 @@ final class FilamentAiManager
     public function __construct(
         private readonly SourceRegistry $sources,
         private readonly Retriever $retriever,
-        private readonly Answerer $answerer,
         private readonly StartIngestionRun $startRun,
         private readonly SyncIngestionRunner $syncRunner,
         private readonly IngestionPlanner $planner,
@@ -53,19 +48,6 @@ final class FilamentAiManager
     public function retrieve(string $question, RetrievalOptions $options = new RetrievalOptions): \Murkrow\FilamentAi\Data\RetrievalResult
     {
         return $this->retriever->retrieve($question, $options);
-    }
-
-    public function ask(string $question, AnswerOptions $options = new AnswerOptions): AnswerResult
-    {
-        return $this->answerer->answer($question, $options);
-    }
-
-    /**
-     * @return Generator<int, string, mixed, AnswerResult>
-     */
-    public function stream(string $question, AnswerOptions $options = new AnswerOptions): Generator
-    {
-        return $this->answerer->stream($question, $options);
     }
 
     /**

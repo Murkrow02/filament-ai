@@ -11,7 +11,6 @@ use Murkrow\FilamentAi\Ingestion\CostCalculator;
 use Murkrow\FilamentAi\Models\Chunk;
 use Murkrow\FilamentAi\Models\Document;
 use Murkrow\FilamentAi\Models\IngestionRun;
-use Murkrow\FilamentAi\Models\QueryLog;
 use Murkrow\FilamentAi\Sources\SourceRegistry;
 use Murkrow\FilamentAi\Support\Tables;
 
@@ -127,11 +126,9 @@ class StatusCommand extends Command
             );
         }
 
-        $totalCost = (int) IngestionRun::query()->sum('cost_micros')
-            + (int) QueryLog::query()->sum('cost_micros');
+        $totalCost = (int) IngestionRun::query()->sum('cost_micros');
 
         $this->components->twoColumnDetail('total spend to date', CostCalculator::format($totalCost, 4));
-        $this->components->twoColumnDetail('queries logged', number_format(QueryLog::query()->count()));
         $this->components->twoColumnDetail('vector driver', (string) config('filament-ai.vector.driver'));
         $this->components->twoColumnDetail('embedding model', $model.' <fg=gray>('.$dimensions.'d)</>');
 

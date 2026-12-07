@@ -20,7 +20,7 @@ return [
         'stale_note' => 'Creati con un altro modello',
         'stale_none' => 'Tutti aggiornati',
         'spend' => 'Spesa finora',
-        'spend_note' => ':queries domande, media :ms ms',
+        'spend_note' => 'indicizzazione',
 
         'throughput' => 'Embedding prodotti (ultime 24h)',
         'throughput_help' => 'Una linea piatta durante un\'esecuzione significa che i worker sono fermi o che il provider sta limitando le richieste.',

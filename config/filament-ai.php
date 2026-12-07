@@ -32,6 +32,8 @@ return [
             'runs' => 'ingestion_runs',
             'run_items' => 'ingestion_run_items',
             'settings' => 'settings',
+            // Only for the migrations that created and dropped them (the
+            // single-question log, removed in 7.0.0).
             'queries' => 'queries',
             'citations' => 'query_citations',
             'conversations' => 'conversations',
@@ -288,7 +290,6 @@ return [
             'llm_max_chars' => 1600,
         ],
 
-        'log_queries' => true,
     ],
 
     /*
@@ -296,19 +297,14 @@ return [
     | Answering
     |--------------------------------------------------------------------------
     |
-    | Prompts are Blade views so they can be published and rewritten without
-    | touching the package.
+    | The language the assistant answers in when agent.language is not set.
+    | (Until 7.0.0 this section also held the single-question answerer's
+    | prompts; that answerer is gone: the assistant is the way to ask.)
     |
     */
 
     'answering' => [
-        'system_view' => 'filament-ai::prompts.system',
-        'context_view' => 'filament-ai::prompts.context',
-        'user_view' => 'filament-ai::prompts.user',
         'language' => env('FILAMENT_AI_LANGUAGE', 'en'),
-        'require_citations' => true,
-        'refusal_message' => null, // null => localised default from filament-ai::messages.refusal
-        'max_context_tokens' => 6000,
     ],
 
     /*
@@ -383,7 +379,6 @@ return [
         'tools' => [
             'search' => ['enabled' => true, 'name' => env('FILAMENT_AI_MCP_TOOL_SEARCH', 'search_knowledge')],
             'fetch' => ['enabled' => true, 'name' => env('FILAMENT_AI_MCP_TOOL_FETCH', 'fetch_document')],
-            'answer' => ['enabled' => true, 'name' => env('FILAMENT_AI_MCP_TOOL_ANSWER', 'answer_question')],
         ],
 
         'resources' => [
@@ -855,7 +850,6 @@ return [
         'resources' => [
             'runs' => true,
             'documents' => true,
-            'queries' => true,
             // Every assistant conversation, read-only, for whoever may open
             // the knowledge pages.
             'conversations' => true,
@@ -899,9 +893,6 @@ return [
             'retrieval.expansion.enabled' => ['type' => 'bool'],
             'retrieval.rerank.driver' => ['type' => 'enum', 'options' => [null, 'ollama', 'llm']],
             'retrieval.rerank.candidates' => ['type' => 'int', 'min' => 2, 'max' => 100],
-            'answering.refusal_message' => ['type' => 'text'],
-            'answering.require_citations' => ['type' => 'bool'],
-            'answering.max_context_tokens' => ['type' => 'int', 'min' => 500, 'max' => 100000],
             'queue.chunks_per_job' => ['type' => 'int', 'min' => 1, 'max' => 512],
 
             // The assistant. Edited by its own page, not by the knowledge

@@ -48,6 +48,11 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Gone already when rolling back past 7.0.0's drop of the question log.
+        if (! Schema::connection($this->getConnection())->hasTable(Tables::queries())) {
+            return;
+        }
+
         $supportsForeignKeys = Schema::connection($this->getConnection())
             ->getConnection()->getDriverName() !== 'sqlite';
 
