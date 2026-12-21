@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Murkrow\FilamentAi\Agent\Resources;
 
+use Closure;
 use Filament\Tables\Filters\BaseFilter;
+use Illuminate\Support\Str;
 
 /**
  * One of the table's filters, as list tool arguments.
@@ -17,6 +19,10 @@ use Filament\Tables\Filters\BaseFilter;
  * Three shapes: a select (ENUM or TEXT, one argument), a yes/no (BOOLEAN: a
  * ternary filter, or a plain toggle filter that only narrows when true), and
  * a filter with its own form (FORM: one argument per supported field).
+ *
+ * A TEXT select has too many choices to list (or searches them as the user
+ * types). With a lookup it takes the record's key or a name: a name is looked
+ * up the way the filter's own search does, and must match exactly one record.
  */
 final readonly class FilterBlueprint
 {
@@ -42,6 +48,7 @@ final readonly class FilterBlueprint
         public bool $multiple = false,
         public bool $toggle = false,
         public array $fields = [],
+        public ?Closure $lookup = null,
     ) {}
 
     /**
@@ -73,7 +80,11 @@ final readonly class FilterBlueprint
                 $value = $arguments[$field->argument] ?? null;
 
                 if ($value !== null && $value !== '' && $value !== []) {
-                    data_set($state, $field->statePath, $value);
+                    $value = $field->toState($value);
+
+                    if ($value !== null) {
+                        data_set($state, $field->statePath, $value);
+                    }
                 }
             }
 
@@ -90,7 +101,55 @@ final readonly class FilterBlueprint
             return filter_var($value, FILTER_VALIDATE_BOOLEAN) ? ['isActive' => true] : null;
         }
 
-        return $this->state($value);
+        return $this->state($this->lookup === null ? $value : $this->resolve($value));
+    }
+
+    /**
+     * A name given for a key, looked up: the key it names.
+     *
+     * Digits, UUIDs and ULIDs are taken as keys as they are. Anything else must
+     * match one record -- one search result, or one result whose label is the
+     * name exactly -- else the model is told what matched instead of getting
+     * the rows of a record nobody meant.
+     *
+     * @throws FilterLookupException
+     */
+    public function resolve(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(fn (mixed $item): mixed => $this->resolve($item), $value);
+        }
+
+        if (! is_string($value) || $this->lookup === null) {
+            return $value;
+        }
+
+        $term = trim($value);
+
+        if ($term === '' || ctype_digit($term) || Str::isUuid($term) || Str::isUlid($term)) {
+            return $term;
+        }
+
+        $matches = [];
+
+        foreach ((array) ($this->lookup)($term) as $key => $label) {
+            $matches[(string) $key] = strip_tags((string) $label);
+        }
+
+        if (count($matches) > 1) {
+            $exact = array_filter($matches, static fn (string $label): bool => mb_strtolower(trim($label)) === mb_strtolower($term));
+            $matches = count($exact) === 1 ? $exact : $matches;
+        }
+
+        if ($matches === []) {
+            throw new FilterLookupException("no {$this->label} matches \"{$term}\". Look it up with its own list tool, then pass its id.");
+        }
+
+        if (count($matches) > 1) {
+            throw new FilterLookupException("\"{$term}\" matches several {$this->label}: ".self::choices(array_slice($matches, 0, 10, true)).'. Pass the id of the one meant.');
+        }
+
+        return (string) array_key_first($matches);
     }
 
     /**
@@ -114,6 +173,10 @@ final readonly class FilterBlueprint
 
         if ($this->options !== null && $this->options !== []) {
             $description .= '. One of: '.self::choices($this->options);
+        } elseif ($this->type === self::TEXT) {
+            $description .= $this->lookup === null
+                ? ': the record\'s id'
+                : ($this->multiple ? ': ids, or names to look up' : ': its id, or a name to look up');
         }
 
         return $description.'.';

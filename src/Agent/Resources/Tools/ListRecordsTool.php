@@ -13,6 +13,7 @@ use Filament\Tables\Columns\Column;
 use Illuminate\JsonSchema\Types\Type;
 use Murkrow\FilamentAi\Agent\Resources\FilterBlueprint;
 use Murkrow\FilamentAi\Agent\Resources\FilterField;
+use Murkrow\FilamentAi\Agent\Resources\FilterLookupException;
 use Murkrow\FilamentAi\Agent\Resources\RecordPresenter;
 use Murkrow\FilamentAi\Agent\Resources\ResourceBlueprint;
 use Murkrow\FilamentAi\Agent\Tools\Concerns\GuardsToolFailures;
@@ -107,6 +108,10 @@ final class ListRecordsTool implements Tool
         return match ($field->type) {
             FilterField::BOOLEAN => $schema->boolean(),
             FilterField::NUMBER => $schema->number(),
+            FilterField::DATE_RANGE => $schema->object([
+                'from' => $schema->string()->description('First day, YYYY-MM-DD.'),
+                'until' => $schema->string()->description('Last day, YYYY-MM-DD.'),
+            ]),
             FilterField::ENUM => $field->multiple
                 ? $schema->array()->items($schema->string()->enum(array_map(strval(...), array_keys($field->options ?? []))))
                 : $schema->string()->enum(array_map(strval(...), array_keys($field->options ?? []))),
@@ -154,7 +159,15 @@ final class ListRecordsTool implements Tool
         $this->applySearch($query, mb_substr($search, 0, self::MAX_SEARCH));
 
         foreach ($this->blueprint->filters as $filter) {
-            $state = $filter->stateFrom($arguments);
+            try {
+                $state = $filter->stateFrom($arguments);
+            } catch (FilterLookupException $exception) {
+                return 'Error: '.$exception->getMessage();
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return "Error: the [{$filter->name}] filter could not read the value given. Check its format.";
+            }
 
             if ($state === null) {
                 continue;

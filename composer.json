@@ -41,6 +41,7 @@
     "require-dev": {
         "laravel/mcp": "^1.0",
         "laravel/scout": "^10.4|^11.0",
+        "malzariey/filament-daterangepicker-filter": "^5.0",
         "orchestra/testbench": "^10.0|^11.0",
         "pestphp/pest": "^3.0|^4.0",
         "pestphp/pest-plugin-laravel": "^3.0|^4.0"

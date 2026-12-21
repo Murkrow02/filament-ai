@@ -362,6 +362,22 @@ That resource now gives the agent `orders_list` (free-text search over the table
 - a plain `Filter::make('overdue')->toggle()`: a boolean that narrows when true;
 - a filter with its own form (`Filter::make('placed')->schema([DatePicker::make('from'), DatePicker::make('until')])`): one argument per field it can describe -- dates, text, numbers, switches, static selects -- named `placed_from`, `placed_until` (just `placed` for a one-field form);
 - the trash filter is never offered: what the agent sees of trashed rows is decided in `agentQuery()`.
+- a select with too many choices to list (over 100), or one that only searches them as the user types (`getSearchResultsUsing()`): the record's key **or a name**, looked up the way the select's own search does. One match narrows; several are listed back to the model (an exact name wins); none is said plainly;
+- a date range from `malzariey/filament-daterangepicker-filter` (`DateRangeFilter`, or its `DateRangePicker` in a filter form): `{from, until}`, out of the box when that package is installed.
+
+A filter form using a field from another package is described with a mapper of your own; the field is left out otherwise:
+
+```php
+use Murkrow\FilamentAi\Agent\Resources\FilterField;
+use Murkrow\FilamentAi\Agent\Resources\TableFilterMapper;
+
+// in a service provider's boot()
+TableFilterMapper::mapFieldUsing(MonthPicker::class, fn (MonthPicker $field, string $argument, string $label) =>
+    new FilterField($argument, $field->getName(), $label.' (YYYY-MM)', FilterField::STRING));
+
+// a field keeping a range in a state of its own: {from, until} for the model, your string for the field
+FilterField::dateRange($argument, $field->getName(), $label, fn (string $from, string $until) => "{$from}|{$until}");
+```
 
 A searchable relationship column (`TextColumn::make('customer.name')->searchable()`) is searched through the relationship, so an order is found by its customer's name; `searchUsing()` accepts `relation.column` too. Sortable columns are offered as `sort` / `direction` and ordered by the column itself (relationship columns included). Narrow or describe it when the defaults are not right:
 

@@ -9,6 +9,30 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-21
+
+### Added
+
+- A select filter with too many choices to list, or one that only searches them as the
+  user types (`getSearchResultsUsing()`, no options, no relationship), is offered to the
+  list tool. It takes the record's key or a name: a name is looked up the way the
+  select's own search does and must match one record; several matches are listed back
+  to the model (an exact name wins), none is said plainly. Search-only selects used to be
+  dropped, so "deliveries of customer X" had no argument at all.
+- `TableFilterMapper::mapFieldUsing()` describes a form field from another package for
+  filters whose form uses it, and `FilterField::dateRange()` builds a `{from, until}`
+  argument for a field that keeps a range in a state of its own.
+- The date range picker of `malzariey/filament-daterangepicker-filter` (its
+  `DateRangeFilter` and any filter form using its `DateRangePicker`) is mapped out of the
+  box when that package is installed.
+
+### Changed
+
+- A relationship select with more than 100 choices describes its argument as "its id,
+  or a name to look up" instead of a bare "(id)".
+- A filter value the list tool cannot read (an unparsable date) is answered with an
+  error instead of failing the turn.
+
 ## [7.0.0] - 2026-12-07
 
 ### Removed

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Murkrow\FilamentAi\Agent\Resources;
 
+use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -31,6 +33,15 @@ use Throwable;
  * query runs. A form with nothing describable is left out rather than guessed
  * at. Trashed records are the resource's business (`agentQuery()`), so the
  * trashed filter is never offered.
+ *
+ * A select with too many choices to list -- or one that only searches them as
+ * the user types (`getSearchResultsUsing()`) -- takes a key or a name, looked
+ * up the way the select's own search does.
+ *
+ * Form fields from other packages are described by mappers registered with
+ * `mapFieldUsing()`. The date range picker of
+ * malzariey/filament-daterangepicker-filter is mapped out of the box when it
+ * is installed.
  */
 final class TableFilterMapper
 {
@@ -41,6 +52,32 @@ final class TableFilterMapper
     public const RESERVED = ['page', 'per_page', 'search', 'sort', 'direction'];
 
     private const MAX_OPTIONS = 100;
+
+    /** Names matched by a lookup, at most: enough to tell the model they are several. */
+    private const MAX_LOOKUP = 11;
+
+    private const DATE_RANGE_PICKER = 'Malzariey\\FilamentDaterangepickerFilter\\Fields\\DateRangePicker';
+
+    /** @var array<class-string, Closure(Field, string, string): ?FilterField> */
+    private static array $fieldMappers = [];
+
+    /**
+     * Describe a form field this mapper does not know, for filters whose form
+     * uses it. The mapper gets the field, the argument name and the label, and
+     * returns a FilterField -- or null to leave the field out.
+     *
+     * @param  class-string<Field>  $fieldClass
+     * @param  Closure(Field $field, string $argument, string $label): ?FilterField  $mapper
+     */
+    public static function mapFieldUsing(string $fieldClass, Closure $mapper): void
+    {
+        self::$fieldMappers[$fieldClass] = $mapper;
+    }
+
+    public static function flushFieldMappers(): void
+    {
+        self::$fieldMappers = [];
+    }
 
     public function map(BaseFilter $filter): ?FilterBlueprint
     {
@@ -85,10 +122,15 @@ final class TableFilterMapper
         $options = $this->options($options);
 
         if ($options === null) {
-            // Too many choices to list: the argument survives as the related
-            // record's key, which the model finds with that resource's list tool.
-            return $relationship
-                ? new FilterBlueprint($name, $label.' (id)', FilterBlueprint::TEXT, $filter, multiple: $multiple)
+            // Too many choices to list, or a select that only searches them:
+            // the argument is the record's key, or a name looked up the way
+            // the select's own search finds it.
+            $lookup = $relationship
+                ? $this->relationshipLookup($filter)
+                : $this->searchLookup($filter);
+
+            return $relationship || $lookup !== null
+                ? new FilterBlueprint($name, $label, FilterBlueprint::TEXT, $filter, multiple: $multiple, lookup: $lookup)
                 : null;
         }
 
@@ -104,6 +146,46 @@ final class TableFilterMapper
      *
      * @return array<string, string>
      */
+    private function relationshipLookup(SelectFilter $filter): ?Closure
+    {
+        return function (string $term) use ($filter): array {
+            $query = $filter->getRelationshipQuery();
+            $title = $filter->getRelationshipTitleAttribute();
+            $key = $filter->getRelationshipKey($query);
+
+            if ($query === null || blank($title) || blank($key)) {
+                return [];
+            }
+
+            $column = $query->qualifyColumn($title);
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+            return $query->where($column, 'like', $like)->limit(self::MAX_LOOKUP)->pluck($column, $key)->all();
+        };
+    }
+
+    /**
+     * The select's own `getSearchResultsUsing()` callback, as a lookup.
+     */
+    private function searchLookup(SelectFilter $filter): ?Closure
+    {
+        $search = $this->attempt(
+            fn (): ?Closure => method_exists($filter, 'getSearchResultsUsingCallback') ? $filter->getSearchResultsUsingCallback() : null,
+            null,
+        );
+
+        if ($search === null) {
+            return null;
+        }
+
+        return fn (string $term): array => array_slice(
+            (array) $filter->evaluate($search, ['search' => $term, 'query' => $term]),
+            0,
+            self::MAX_LOOKUP,
+            true,
+        );
+    }
+
     private function relatedOptions(SelectFilter $filter): array
     {
         $query = $filter->getRelationshipQuery();
@@ -150,6 +232,12 @@ final class TableFilterMapper
         $fieldLabel = $this->plain($this->attempt(fn (): string|Htmlable|null => $component->getLabel(), null) ?? Str::headline($statePath));
         $label = $fieldLabel === '' || $fieldLabel === $filterLabel ? $filterLabel : "{$filterLabel}: {$fieldLabel}";
 
+        foreach ($this->fieldMappers() as $class => $mapper) {
+            if ($component instanceof $class) {
+                return $this->attempt(fn (): ?FilterField => $mapper($component, $argument, $label), null);
+            }
+        }
+
         return match (true) {
             // DatePicker extends DateTimePicker, so it is checked first.
             $component instanceof DatePicker => new FilterField($argument, $statePath, $label, FilterField::DATE),
@@ -169,6 +257,36 @@ final class TableFilterMapper
             $component instanceof Select => $this->selectField($component, $argument, $statePath, $label),
             default => null,
         };
+    }
+
+    /**
+     * The registered mappers, plus the built-in one for malzariey's date range
+     * picker when that package is installed (and nobody registered their own).
+     *
+     * @return array<class-string, Closure(Field, string, string): ?FilterField>
+     */
+    private function fieldMappers(): array
+    {
+        $mappers = self::$fieldMappers;
+
+        if (! isset($mappers[self::DATE_RANGE_PICKER]) && class_exists(self::DATE_RANGE_PICKER)) {
+            $mappers[self::DATE_RANGE_PICKER] = static function (Field $field, string $argument, string $label): FilterField {
+                // The picker keeps "<from><separator><until>" in its own PHP date format.
+                $format = method_exists($field, 'getFormat') ? (string) $field->getFormat() : 'd/m/Y';
+                $separator = method_exists($field, 'getRangeSeparator') ? (string) $field->getRangeSeparator() : ' - ';
+
+                return FilterField::dateRange(
+                    $argument,
+                    $field->getName(),
+                    $label,
+                    static fn (string $from, string $until): string => CarbonImmutable::parse($from)->format($format)
+                        .$separator
+                        .CarbonImmutable::parse($until)->format($format),
+                );
+            };
+        }
+
+        return $mappers;
     }
 
     private function selectField(Select $component, string $argument, string $statePath, string $label): ?FilterField
