@@ -192,7 +192,8 @@ final class ListRecordsTool implements Tool
 
         if ($sort instanceof Column) {
             try {
-                $query = $sort->applySort($query, ($arguments['direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc');
+                // The table's own order would come first and win.
+                $query = $sort->applySort($query->reorder(), ($arguments['direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc');
             } catch (Throwable $exception) {
                 report($exception);
 

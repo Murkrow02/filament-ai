@@ -10,6 +10,7 @@ use Filament\Tables\Columns\Column;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\BaseFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Throwable;
@@ -105,6 +106,34 @@ final class ResourceInspector
 
             return null;
         }
+    }
+
+    /**
+     * The query the resource's table() sets for itself, with its
+     * modifyQueryUsing() scopes; null when it sets none (Filament then lists
+     * getEloquentQuery()) or the table cannot be built.
+     *
+     * @param  class-string<\Filament\Resources\Resource>  $resource
+     */
+    public function tableQuery(string $resource): ?Builder
+    {
+        $livewire = $this->tablePage($resource);
+
+        if ($livewire === null) {
+            return null;
+        }
+
+        try {
+            $query = $resource::table(Table::make($livewire))->getQuery();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+
+        return $query instanceof Builder && is_a($query->getModel(), $resource::getModel())
+            ? $query
+            : null;
     }
 
     /**

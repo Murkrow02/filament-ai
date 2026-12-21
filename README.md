@@ -394,7 +394,7 @@ public static function agentTools(AgentTools $tools): AgentTools
 
 What the agent can and cannot reach:
 
-- It acts in a panel and, on a tenant panel, in a tenant -- the page it was opened from sends both, and the server checks them the way Filament's own `SetUpPanel` / `IdentifyTenant` middleware do. Records come from `Resource::getEloquentQuery()` with the panel's tenant scope active, and created records are assigned to the current tenant by Filament's own observer.
+- It acts in a panel and, on a tenant panel, in a tenant -- the page it was opened from sends both, and the server checks them the way Filament's own `SetUpPanel` / `IdentifyTenant` middleware do. Records come from the resource's table query (below) with the panel's tenant scope active, and created records are assigned to the current tenant by Filament's own observer.
 - A user who could not open the panel (`FilamentUser::canAccessPanel()`), or a tenant panel with no tenant the user may access, gets **no** resource tools at all -- not unscoped ones.
 - The resource's policies (`viewAny`, `view`, `create`, `update`, `delete`) are checked on every call. A resource the user may not view is not even offered to the model.
 - Attributes a model hides -- `$hidden`, or anything missing from `$visible` -- are never returned, on related models too (`customer.api_token`).
@@ -403,7 +403,7 @@ What the agent can and cannot reach:
 
 ### Keeping records from the agent
 
-Every agent read and write starts from `Resource::getEloquentQuery()`. When the panel shows records the assistant must not see -- soft-deleted rows a table includes on purpose, rows that must stay out of a language model's context -- narrow them in an optional static method on the resource; it applies to listing, viewing, writes, approval cards and the record on the page:
+Every agent read and write starts from the rows the resource's table lists: the table's own `->query()` (with its `modifyQueryUsing()`) when `table()` sets one -- as when several resources share a model and each table shows its own kind of row -- otherwise `Resource::getEloquentQuery()`. When the panel shows records the assistant must not see -- soft-deleted rows a table includes on purpose, rows that must stay out of a language model's context -- narrow them in an optional static method on the resource; it applies to listing, viewing, writes, approval cards and the record on the page:
 
 ```php
 public static function agentQuery(Builder $query): Builder

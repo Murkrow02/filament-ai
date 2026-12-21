@@ -9,6 +9,18 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [7.1.1] - 2026-12-21
+
+### Fixed
+
+- Agent reads and writes start from the rows the resource's table lists. A table that sets
+  its own `->query()` (several resources over one model, each table showing its own kind of
+  row) used to be ignored for `getEloquentQuery()`, so the list tool counted and returned
+  every row of the model, and the view tool read records the table does not show. The
+  table's `modifyQueryUsing()` scopes apply too; a table with no query of its own still
+  starts from `getEloquentQuery()`.
+- Sorting by a column overrides the table's own order instead of coming after it.
+
 ## [7.1.0] - 2026-12-21
 
 ### Added
