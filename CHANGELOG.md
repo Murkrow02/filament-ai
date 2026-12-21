@@ -9,6 +9,24 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-21
+
+### Added
+
+- A search can be made without calling any language model, for a caller that is itself a
+  model. `filament-ai.mcp.model_free` (`FILAMENT_AI_MCP_MODEL_FREE`, off by default) for
+  the package's MCP server, `filament-ai.agent.knowledge.model_free` for the assistant's
+  `search_knowledge` tool when a host hands it to such a caller. The tool then takes the
+  caller's own rewrites of the query in a `rewrites` argument, in place of query
+  expansion, skips the reranker and returns 20 passages unless a limit is given, in the
+  order of the search. Its description tells the caller to write the rewrites and to read
+  every passage.
+- `RetrievalOptions::$rewrites`: the caller's rewrites for one retrieval. When set, even to
+  an empty list, the expansion model is not asked. They are trimmed, de-duplicated and
+  capped at `retrieval.expansion.max_queries`, like the model's.
+- `ai:eval --rewrites=file.json`: measure retrieval with rewrites written by the caller
+  (a JSON object, question id to list).
+
 ## [7.1.1] - 2026-12-21
 
 ### Fixed

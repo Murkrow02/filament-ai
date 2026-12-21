@@ -35,6 +35,32 @@ final class KnowledgeSearch
      */
     public const MAX_FETCH_CHARACTERS = 24000;
 
+    /**
+     * How many passages a model-free search returns when the caller names no
+     * limit: nothing graded them, so the caller is given the most a search
+     * returns and reads them itself.
+     */
+    public const MODEL_FREE_PASSAGES = 20;
+
+    /**
+     * What a tool tells a caller that searches model-free, after its own
+     * description.
+     */
+    public const MODEL_FREE_GUIDANCE = 'This server calls no language model for you: no automatic rewording, and the passages '
+        .'come back in the order of the search, not graded for relevance. Do both yourself. Pass "rewrites" on every search '
+        .'that is not a literal quotation or a proper name, and read all the passages returned before judging: the one that '
+        .'answers may be anywhere in the list.';
+
+    /**
+     * How a tool describes the "rewrites" argument.
+     */
+    public const REWRITES_DESCRIPTION = 'Up to 4 rewrites of the query, searched together with it and fused into one list. '
+        .'Questions are often disguised: write the words the SOURCE would use, not the question\'s. '
+        .'(1) the question decoded, each periphrasis replaced by the most likely concrete word or name; '
+        .'(2) keywords only: for each key concept 3 or more synonyms, including archaic, literary, regional and dialect forms; '
+        .'(3) one or two sentences narrating the scene as the source itself would write it; '
+        .'(4) only if the question is ambiguous, the decoded question under another reading. Same language as the query.';
+
     public function __construct(
         private readonly Retriever $retriever,
         private readonly SourceRegistry $sources,
@@ -60,6 +86,11 @@ final class KnowledgeSearch
     /**
      * @param  list<string>  $allowedSources
      * @param  list<string|int>|null  $documentIds  external identifiers
+     * @param  list<string>|null  $rewrites  the caller's own rewrites of the query
+     * @param  bool  $modelFree  the caller is a model and does the model's part itself: the
+     *                           query is searched with the caller's rewrites (none, if it gave
+     *                           none) and the passages come back in the order of the search,
+     *                           not graded. No language model is called.
      */
     public function search(
         string $query,
@@ -71,6 +102,8 @@ final class KnowledgeSearch
         ?int $limit = null,
         ?float $minScore = null,
         bool $exact = false,
+        ?array $rewrites = null,
+        bool $modelFree = false,
     ): KnowledgeResult {
         $query = trim($query);
 
@@ -85,10 +118,12 @@ final class KnowledgeSearch
             externalIds: $documentIds === null || $documentIds === [] ? null : array_map(strval(...), $documentIds),
             positionFrom: $positionFrom,
             positionTo: $positionTo,
-            topK: $limit === null ? null : max(1, min(20, $limit)),
+            topK: $limit === null ? ($modelFree ? self::MODEL_FREE_PASSAGES : null) : max(1, min(20, $limit)),
             minScore: $minScore,
             constrain: $this->userScope($sourceKeys, 'd'),
             expand: $exact ? false : null,
+            rerankDriver: $modelFree ? 'none' : null,
+            rewrites: $modelFree ? ($exact ? [] : array_values($rewrites ?? [])) : $rewrites,
         ));
 
         if ($result->isEmpty()) {

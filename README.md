@@ -780,6 +780,18 @@ claude mcp add --transport http knowledge https://your-app.test/mcp/knowledge
 
 Restrict what MCP can reach with `filament-ai.mcp.sources`. An empty allow-list exposes nothing.
 
+### A client that is a model does the model's part
+
+With query expansion or the model reranker switched on, every search asks your language model to rewrite the question and to grade the passages. An MCP client is a model already, usually a stronger one, and it is not billed to you:
+
+```dotenv
+FILAMENT_AI_MCP_MODEL_FREE=true
+```
+
+The search tool then calls no language model. It takes the client's own rewrites of the query in a `rewrites` argument (up to `retrieval.expansion.max_queries`, fused with the query exactly as the model's would be), tells the client how to write them, and returns the passages in the order of the search, 20 unless a `limit` says otherwise, for the client to read. `retrieval.expansion` and `retrieval.rerank` are ignored for these searches.
+
+If you hand the assistant's own tools to such a caller (your own MCP server built on `PanelAssistant`'s tools, say), set `filament-ai.agent.knowledge.model_free` for those requests; the panel's assistant keeps the expansion and the reranker. From code: `RetrievalOptions(rewrites: [...])` skips the expansion model for one retrieval, and `ai:eval --rewrites=file.json --rerank=none` measures it (a JSON object, question id to list of rewrites).
+
 ---
 
 ## Filament panel

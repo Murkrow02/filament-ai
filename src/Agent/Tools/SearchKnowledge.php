@@ -32,7 +32,18 @@ final class SearchKnowledge implements Tool
             .'When the question paraphrases or alludes (a riddle, "the naive boy", "his relatives"), search for the '
             .'concrete words a source would use -- names, objects, places, trades, including old or dialect forms -- '
             .'and try several different phrasings before concluding nothing is there. '
-            .'When an answer relies on a passage, cite its marker, e.g. [#1].';
+            .'When an answer relies on a passage, cite its marker, e.g. [#1].'
+            .($this->modelFree() ? ' '.KnowledgeSearch::MODEL_FREE_GUIDANCE : '');
+    }
+
+    /**
+     * True when whoever calls this tool is itself a model that rewrites its
+     * own queries and reads the passages ungraded (`agent.knowledge.model_free`):
+     * an MCP client, say. The search then calls no language model.
+     */
+    private function modelFree(): bool
+    {
+        return (bool) config('filament-ai.agent.knowledge.model_free', false);
     }
 
     public function schema(JsonSchema $schema): array
@@ -53,6 +64,14 @@ final class SearchKnowledge implements Tool
             'exact' => $schema->boolean()
                 ->description('Search the query exactly as written, without automatic rewording. Use it for a literal quotation or a proper name.'),
         ];
+
+        if ($this->modelFree()) {
+            $fields['rewrites'] = $schema->array()
+                ->items($schema->string())
+                ->description(KnowledgeSearch::REWRITES_DESCRIPTION);
+            $fields['exact'] = $schema->boolean()
+                ->description('Search the query exactly as written and ignore "rewrites". Use it for a literal quotation or a proper name.');
+        }
 
         if ($this->sources !== []) {
             $fields['source'] = $schema->string()
@@ -76,6 +95,8 @@ final class SearchKnowledge implements Tool
             positionTo: isset($arguments['position_to']) ? (int) $arguments['position_to'] : null,
             limit: isset($arguments['limit']) ? (int) $arguments['limit'] : null,
             exact: (bool) ($arguments['exact'] ?? false),
+            rewrites: $this->modelFree() && is_array($arguments['rewrites'] ?? null) ? array_values($arguments['rewrites']) : null,
+            modelFree: $this->modelFree(),
         )->toToolOutput();
     }
 }

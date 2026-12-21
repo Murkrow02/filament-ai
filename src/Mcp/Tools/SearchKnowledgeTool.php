@@ -30,7 +30,17 @@ class SearchKnowledgeTool extends Tool
 
     public function description(): string
     {
-        return (string) __('filament-ai::messages.mcp.search_description');
+        return (string) __('filament-ai::messages.mcp.search_description')
+            .($this->modelFree() ? ' '.KnowledgeSearch::MODEL_FREE_GUIDANCE : '');
+    }
+
+    /**
+     * `mcp.model_free`: the client is a model, so it rewrites its own queries
+     * and reads the passages ungraded, and the search calls no language model.
+     */
+    private function modelFree(): bool
+    {
+        return (bool) config('filament-ai.mcp.model_free', false);
     }
 
     public function shouldRegister(): bool
@@ -49,6 +59,10 @@ class SearchKnowledgeTool extends Tool
             'query' => $schema->string()
                 ->description('A natural-language question or description of what to find. Full sentences retrieve better than keywords.')
                 ->required(),
+
+            ...($this->modelFree() ? ['rewrites' => $schema->array()
+                ->items($schema->string())
+                ->description(KnowledgeSearch::REWRITES_DESCRIPTION)] : []),
 
             'source' => $schema->string()
                 ->enum($sources)
@@ -101,6 +115,8 @@ class SearchKnowledgeTool extends Tool
             positionTo: $this->toInt($request->get('position_to')),
             limit: $this->toInt($limit),
             minScore: $minScore === null ? null : (float) $minScore,
+            rewrites: $this->modelFree() && is_array($request->get('rewrites')) ? array_values($request->get('rewrites')) : null,
+            modelFree: $this->modelFree(),
         );
 
         return $result->isError ? Response::error($result->text) : Response::text($result->text);

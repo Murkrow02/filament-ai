@@ -360,6 +360,13 @@ return [
     'mcp' => [
         'enabled' => env('FILAMENT_AI_MCP_ENABLED', true),
 
+        // true => the search tool calls no language model: an MCP client is a
+        // model itself, so it passes its own rewrites of the query
+        // ("rewrites") and reads the passages in the order of the search,
+        // ungraded. Query expansion and reranking are skipped whatever
+        // `retrieval.expansion` and `retrieval.rerank` say.
+        'model_free' => (bool) env('FILAMENT_AI_MCP_MODEL_FREE', false),
+
         'server' => [
             'name' => env('FILAMENT_AI_MCP_NAME', 'knowledge'),
             'instructions' => null, // null => localised default
@@ -412,6 +419,12 @@ return [
             // where the query's words cluster; fetch_document still reads the
             // whole text. null => every passage whole.
             'passage_characters' => env('FILAMENT_AI_AGENT_PASSAGE_CHARACTERS'),
+            // true => search_knowledge calls no language model (see
+            // `mcp.model_free`). For a host that hands these tools to a
+            // caller that is itself a model -- its own MCP server, say -- and
+            // sets this for those requests only; the panel's assistant keeps
+            // the expansion and the reranker.
+            'model_free' => false,
         ],
 
         'resources' => [

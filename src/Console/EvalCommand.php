@@ -30,6 +30,7 @@ class EvalCommand extends Command
                             {--hybrid= : Lexical driver for this run (tsvector, scout, none)}
                             {--expand= : Query expansion for this run (1 or 0)}
                             {--rerank= : Reranker for this run (ollama, llm, none)}
+                            {--rewrites= : JSON file of rewrites written by the caller, question id to list, used in place of query expansion}
                             {--category=* : Only questions of these categories}
                             {--only=* : Only the questions with these ids}
                             {--details : Print the rank of every question}
@@ -49,6 +50,18 @@ class EvalCommand extends Command
         }
 
         $k = max(1, (int) $this->option('k'));
+        $rewrites = null;
+
+        if (($rewritesFile = $this->option('rewrites')) !== null) {
+            $rewrites = is_file((string) $rewritesFile) ? json_decode((string) file_get_contents((string) $rewritesFile), true) : null;
+
+            if (! is_array($rewrites)) {
+                $this->components->error("Cannot read a JSON object of rewrites from [{$rewritesFile}].");
+
+                return self::FAILURE;
+            }
+        }
+
         $categories = array_filter((array) $this->option('category'));
         $only = array_filter((array) $this->option('only'));
         $results = [];
@@ -70,6 +83,7 @@ class EvalCommand extends Command
                 hybridDriver: $this->option('hybrid') === null ? null : (string) $this->option('hybrid'),
                 expand: $this->option('expand') === null ? null : (bool) (int) $this->option('expand'),
                 rerankDriver: $this->option('rerank') === null ? null : (string) $this->option('rerank'),
+                rewrites: $rewrites === null ? null : array_values((array) ($rewrites[$id] ?? [])),
             ));
 
             $rank = $this->firstRelevantRank($result->chunks->all(), (array) ($case['expected'] ?? []));

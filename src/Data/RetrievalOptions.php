@@ -17,6 +17,10 @@ final readonly class RetrievalOptions
      * @param  array<int, int>|null  $documentIds
      * @param  array<int, string>|null  $externalIds
      * @param  (Closure(\Illuminate\Database\Eloquent\Builder): mixed)|null  $constrain
+     * @param  array<int, string>|null  $rewrites  the caller's own rewrites of the question. When
+     *                                             set, even to an empty list, the language model
+     *                                             is never asked for any: a caller that is itself a
+     *                                             model writes better ones than a second model would.
      */
     public function __construct(
         public ?array $sourceKeys = null,
@@ -35,6 +39,7 @@ final readonly class RetrievalOptions
         public bool $withVectors = false,
         public ?bool $expand = null,
         public ?string $rerankDriver = null,
+        public ?array $rewrites = null,
     ) {}
 
     /**
@@ -65,6 +70,7 @@ final readonly class RetrievalOptions
             hybridDriver: isset($input['hybrid']) ? (string) $input['hybrid'] : null,
             expand: isset($input['expand']) ? (bool) $input['expand'] : null,
             rerankDriver: isset($input['rerank']) ? (string) $input['rerank'] : null,
+            rewrites: isset($input['rewrites']) ? array_values(array_map(strval(...), (array) $input['rewrites'])) : null,
         );
     }
 

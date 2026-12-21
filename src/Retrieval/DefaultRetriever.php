@@ -61,7 +61,10 @@ final class DefaultRetriever implements Retriever
 
         $queries = [trim($question)];
 
-        if ($this->shouldExpand($question, $options)) {
+        if ($options->rewrites !== null) {
+            // The caller wrote its own: the language model is not asked.
+            $queries = [...$queries, ...$this->callerRewrites($question, $options->rewrites)];
+        } elseif ($this->shouldExpand($question, $options)) {
             $start = hrtime(true);
             $queries = [...$queries, ...app(QueryExpander::class)->expand($question)];
             $timings['expand_ms'] = $this->msSince($start);
@@ -201,6 +204,43 @@ final class DefaultRetriever implements Retriever
             timings: $timings,
             candidatesExamined: $examined,
         );
+    }
+
+    /**
+     * The caller's rewrites as the pipeline takes the model's: trimmed,
+     * without blanks, repeats or the question itself, and no more of them
+     * than the model would have been asked for.
+     *
+     * @param  array<int, mixed>  $rewrites
+     * @return list<string>
+     */
+    private function callerRewrites(string $question, array $rewrites): array
+    {
+        $max = max(1, (int) config('filament-ai.retrieval.expansion.max_queries', 4));
+        $seen = [mb_strtolower(trim($question)) => true];
+        $kept = [];
+
+        foreach ($rewrites as $rewrite) {
+            if (! is_string($rewrite)) {
+                continue;
+            }
+
+            $rewrite = trim($rewrite);
+            $key = mb_strtolower($rewrite);
+
+            if ($rewrite === '' || mb_strlen($rewrite) > 600 || isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $kept[] = $rewrite;
+
+            if (count($kept) >= $max) {
+                break;
+            }
+        }
+
+        return $kept;
     }
 
     private function shouldExpand(string $question, RetrievalOptions $options): bool
