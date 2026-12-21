@@ -221,6 +221,7 @@ final class TsVectorLexicalSearch implements LexicalSearch
             }
         }
 
+        // Scored on the copies the inner query below makes, not on the table.
         $scores = [];
         $scoreBindings = [];
 
@@ -228,12 +229,12 @@ final class TsVectorLexicalSearch implements LexicalSearch
             $cases = [];
 
             if ($term['whole'] !== null) {
-                $cases[] = "WHEN {$whole} @@ ?::tsquery THEN ?::float8";
+                $cases[] = 'WHEN s.words @@ ?::tsquery THEN ?::float8';
                 array_push($scoreBindings, $term['whole'], $term['whole_idf']);
             }
 
             if ($term['stem'] !== null) {
-                $cases[] = "WHEN {$stemmed} @@ ?::tsquery THEN ?::float8";
+                $cases[] = 'WHEN s.stems @@ ?::tsquery THEN ?::float8';
                 array_push($scoreBindings, $term['stem'], $term['stem_idf']);
             }
 
@@ -242,7 +243,7 @@ final class TsVectorLexicalSearch implements LexicalSearch
 
         if ($useWords) {
             foreach ($this->pairs($words, $scored) as [$q, $weight]) {
-                $scores[] = "CASE WHEN {$whole} @@ ?::tsquery THEN ?::float8 ELSE 0 END";
+                $scores[] = 'CASE WHEN s.words @@ ?::tsquery THEN ?::float8 ELSE 0 END';
                 array_push($scoreBindings, $q, $weight);
             }
         }
@@ -252,12 +253,23 @@ final class TsVectorLexicalSearch implements LexicalSearch
         $whereSql = implode(' OR ', array_column($where, 0));
         $whereBindings = array_merge(...array_column($where, 1));
 
+        // The tsvectors are stored compressed, out of line, and every `@@` on
+        // the column fetches and unpacks them again: twenty tests a chunk made
+        // the scoring nearly the whole cost of the search. Appending an empty
+        // tsvector leaves an unpacked copy, made once per chunk, and OFFSET 0
+        // keeps the planner from folding the inner query back into the outer.
+        $copies = "{$stemmed} || ''::tsvector AS stems".($useWords ? ", {$whole} || ''::tsvector AS words" : '');
+
         $rows = $connection->select(
-            'SELECT c.id, ('.implode(' + ', $scores).") AS score
-            FROM {$chunks} c
-            JOIN {$documents} d ON d.id = c.document_id
-            WHERE ({$whereSql}) AND c.embedded_at IS NOT NULL{$filterSql}
-            ORDER BY score DESC, c.id
+            'SELECT s.id, ('.implode(' + ', $scores).") AS score
+            FROM (
+                SELECT c.id, {$copies}
+                FROM {$chunks} c
+                JOIN {$documents} d ON d.id = c.document_id
+                WHERE ({$whereSql}) AND c.embedded_at IS NOT NULL{$filterSql}
+                OFFSET 0
+            ) s
+            ORDER BY score DESC, s.id
             LIMIT ?",
             [...$scoreBindings, ...$whereBindings, ...$filterBindings, $limit],
         );

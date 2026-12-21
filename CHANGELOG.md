@@ -9,6 +9,14 @@ Versions before 2.0.0 were released under the package's former name,
 
 ## [Unreleased]
 
+## [7.2.1] - 2026-12-21
+
+### Changed
+
+- Keyword search unpacks each candidate's full-text columns once instead of once per word
+  scored. Same candidates, same scores, same order; the scoring was nearly the whole cost
+  of the query, and under load it ran past `retrieval.hybrid.timeout_ms`.
+
 ## [7.2.0] - 2026-12-21
 
 ### Added
